@@ -1,5 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { playAchievementChime } from "../src/achievementSound";
+import {
+  playAchievementChime,
+  playHabitGoalChime,
+  playHabitStepChime,
+} from "../src/achievementSound";
 
 interface FakeParam {
   setValueAtTime: ReturnType<typeof vi.fn>;
@@ -195,5 +199,19 @@ describe("achievementSound", () => {
     const ctx = FakeAudioContext.instances[0]!;
     expect(ctx.oscillators).toHaveLength(0);
     expect(ctx.closeCalls).toBe(1);
+  });
+
+  it("plays tactile habit step and goal chimes with ascending pitch", async () => {
+    playHabitStepChime(2);
+    await Promise.resolve();
+    const ctx = FakeAudioContext.instances[0]!;
+    expect(ctx.oscillators.length).toBeGreaterThan(0);
+    const stepFreq = ctx.oscillators[0]!.frequency.setValueAtTime.mock
+      .calls[0]![0] as number;
+    expect(stepFreq).toBeGreaterThan(523.25);
+
+    playHabitGoalChime();
+    await Promise.resolve();
+    expect(ctx.oscillators.length).toBeGreaterThanOrEqual(8);
   });
 });

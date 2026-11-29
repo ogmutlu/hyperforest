@@ -56,6 +56,7 @@ import {
 } from "./domainClient";
 import type { Action, GoalNode, State, VertexSettings } from "./model";
 import { DesktopWorkspace, desktopEnabled } from "./desktop";
+import { host } from "./host";
 import { openDesktopArchive, saveArchive } from "./archiveTransfer";
 import { exportArchive, archiveBackup } from "./export";
 import { Graph } from "./Graph";
@@ -388,6 +389,9 @@ export function App({
   const [focusAchievementId, setFocusAchievementId] = useState<
     string | undefined
   >(undefined);
+  const [habitHistoryDate, setHabitHistoryDate] = useState<string | undefined>(
+    undefined,
+  );
   const [achievementPrefs, setAchievementPrefs] = useState(() =>
     practice ? { popups: false, sound: false } : loadAchievementPrefs(),
   );
@@ -733,6 +737,16 @@ export function App({
                 action: contextNode.vertex.measure ? "details" : "recordHabit",
                 disabled: busy || contextNode.finishedAt !== undefined,
               },
+              ...(contextNode.vertex.measure
+                ? [
+                    {
+                      label: "Edit target",
+                      icon: "pencil" as const,
+                      action: "habitTarget",
+                      disabled: busy || contextNode.finishedAt !== undefined,
+                    },
+                  ]
+                : []),
             ]
           : []),
         ...(contextNode.vertex?.kind === "deadline"
@@ -818,6 +832,12 @@ export function App({
         break;
       case "deadline":
         if (contextNode.vertex?.kind === "deadline") {
+          setVertexSettings(contextNode.vertex);
+          setDialog("vertex");
+        }
+        break;
+      case "habitTarget":
+        if (contextNode.vertex?.kind === "habit") {
           setVertexSettings(contextNode.vertex);
           setDialog("vertex");
         }
@@ -1038,36 +1058,40 @@ export function App({
                     Rearrange tabs
                   </button>
                 )}
-                <button
-                  className="quiet-button"
-                  disabled={busy}
-                  onClick={() => {
-                    void exportWorkspace();
-                  }}
-                >
-                  <Icon name="download" /> Export
-                </button>
-                <button
-                  className="quiet-button"
-                  disabled={busy}
-                  onClick={() => {
-                    if (desktopEnabled) void importDesktop();
-                    else importInput.current?.click();
-                  }}
-                >
-                  <Icon name="upload" /> Import
-                </button>
-                <input
-                  ref={importInput}
-                  hidden
-                  type="file"
-                  accept="application/zip,.zip"
-                  aria-label="Import backup"
-                  onChange={(event) => {
-                    void importFile(event.target.files?.[0]);
-                    event.target.value = "";
-                  }}
-                />
+                {host !== "android" && (
+                  <>
+                    <button
+                      className="quiet-button"
+                      disabled={busy}
+                      onClick={() => {
+                        void exportWorkspace();
+                      }}
+                    >
+                      <Icon name="download" /> Export
+                    </button>
+                    <button
+                      className="quiet-button"
+                      disabled={busy}
+                      onClick={() => {
+                        if (desktopEnabled) void importDesktop();
+                        else importInput.current?.click();
+                      }}
+                    >
+                      <Icon name="upload" /> Import
+                    </button>
+                    <input
+                      ref={importInput}
+                      hidden
+                      type="file"
+                      accept="application/zip,.zip"
+                      aria-label="Import backup"
+                      onChange={(event) => {
+                        void importFile(event.target.files?.[0]);
+                        event.target.value = "";
+                      }}
+                    />
+                  </>
+                )}
 
                 <button
                   className="quiet-button danger"
@@ -1188,7 +1212,10 @@ export function App({
                       busy={busy}
                       editing={editing}
                       run={run}
-                      changeHistory={() => setDialog("habitHistory")}
+                      changeHistory={(date) => {
+                        setHabitHistoryDate(date);
+                        setDialog("habitHistory");
+                      }}
                       configure={() => {
                         setVertexSettings(
                           node.vertex?.kind === "thought"
@@ -1782,13 +1809,23 @@ export function App({
           />
         )}
         {dialog === "habitHistory" && node?.vertex?.kind === "habit" && (
-          <Dialog label="Change habit history" close={() => setDialog(null)}>
+          <Dialog
+            label="Change habit history"
+            close={() => {
+              setHabitHistoryDate(undefined);
+              setDialog(null);
+            }}
+          >
             <HabitHistoryEditor
-              key={node.id}
+              key={`${node.id}-${habitHistoryDate ?? ""}`}
               node={node}
               busy={busy}
+              {...(habitHistoryDate ? { initialDate: habitHistoryDate } : {})}
               run={run}
-              close={() => setDialog(null)}
+              close={() => {
+                setHabitHistoryDate(undefined);
+                setDialog(null);
+              }}
             />
           </Dialog>
         )}
@@ -2239,30 +2276,38 @@ export function Recovery({ error }: { error: unknown }) {
         The saved workspace could not be opened. It has not been overwritten.
       </p>
       <pre>{error instanceof Error ? error.message : String(error)}</pre>
-      <button
-        className="primary-button"
-        onClick={() =>
-          download(
-            "hyperforest-recovery.json",
-            localStorage.getItem(STORAGE_KEY) ?? "",
-          )
-        }
-      >
-        Download stored data
-      </button>
-      <button
-        className="quiet-button"
-        onClick={() => {
-          if (
-            confirm("Reset local storage? Download your stored data first.")
-          ) {
-            localStorage.removeItem(STORAGE_KEY);
-            location.reload();
-          }
-        }}
-      >
-        Reset this workspace
-      </button>
+      {host === "android" ? (
+        <button className="primary-button" onClick={() => location.reload()}>
+          Try again
+        </button>
+      ) : (
+        <>
+          <button
+            className="primary-button"
+            onClick={() =>
+              download(
+                "hyperforest-recovery.json",
+                localStorage.getItem(STORAGE_KEY) ?? "",
+              )
+            }
+          >
+            Download stored data
+          </button>
+          <button
+            className="quiet-button"
+            onClick={() => {
+              if (
+                confirm("Reset local storage? Download your stored data first.")
+              ) {
+                localStorage.removeItem(STORAGE_KEY);
+                location.reload();
+              }
+            }}
+          >
+            Reset this workspace
+          </button>
+        </>
+      )}
     </main>
   );
 }

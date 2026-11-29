@@ -1,10 +1,10 @@
+pub(crate) use crate::atomic_file::atomic_write;
 use chrono::Local;
 use fs2::FileExt;
 use serde::{Deserialize, Serialize};
 use std::{
     collections::BTreeMap,
     fs::{self, File, OpenOptions},
-    io::Write,
     path::{Path, PathBuf},
 };
 
@@ -38,26 +38,6 @@ pub struct Store {
 
 fn error(e: impl std::fmt::Display) -> String {
     e.to_string()
-}
-
-pub fn atomic_write(path: &Path, bytes: &[u8]) -> Result<()> {
-    let temporary = path.with_file_name(format!(
-        ".{}.{}.{}.tmp",
-        path.file_name().unwrap().to_string_lossy(),
-        std::process::id(),
-        chrono::Utc::now().timestamp_nanos_opt().unwrap_or_default()
-    ));
-    let mut file = OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(&temporary)
-        .map_err(error)?;
-    file.write_all(bytes).map_err(error)?;
-    file.sync_all().map_err(error)?;
-    fs::rename(&temporary, path).map_err(error)?;
-    File::open(path.parent().unwrap())
-        .and_then(|directory| directory.sync_all())
-        .map_err(error)
 }
 
 fn notes(directory: &Path) -> Result<BTreeMap<String, String>> {

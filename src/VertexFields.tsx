@@ -215,7 +215,10 @@ export function VertexFields({
                           ...value,
                           measure: {
                             ...measure,
-                            target: Number(event.target.value),
+                            target:
+                              event.target.value === ""
+                                ? Number.NaN
+                                : Number(event.target.value),
                           },
                         })
                       }

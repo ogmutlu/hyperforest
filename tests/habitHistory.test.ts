@@ -97,3 +97,83 @@ it("rejects stale, future, non-habit, and finished history edits without changin
   ).toThrow(/Finished/);
   expect(history(state)).toEqual([2000]);
 });
+
+it("edits valued habit targets and updates existing valued entries in place", () => {
+  let state = apply(
+    sampleWorkspace(1000),
+    {
+      type: "add",
+      id: "pages",
+      parentId: "project",
+      title: "Read daily",
+      vertex: {
+        kind: "habit",
+        frequency: 1,
+        interval: "day",
+        measure: {
+          valueKind: "number",
+          bound: "atLeast",
+          target: 20,
+          unit: "pages",
+          aggregate: "sum",
+        },
+      },
+    },
+    1000,
+  );
+  state = apply(state, { type: "recordHabit", id: "pages", value: 12 }, 2000);
+  state = apply(state, { type: "recordHabit", id: "pages", value: 8 }, 3000);
+
+  // Edit target, unit, and schedule while preserving entries.
+  state = apply(
+    state,
+    {
+      type: "configureVertex",
+      id: "pages",
+      vertex: {
+        kind: "habit",
+        frequency: 1,
+        interval: "custom",
+        weekdays: ["mon", "wed", "fri"],
+        measure: {
+          valueKind: "number",
+          bound: "atLeast",
+          target: 30,
+          unit: "pp",
+          aggregate: "sum",
+        },
+      },
+    },
+    4000,
+  );
+
+  // Update an existing entry's value in place.
+  const before = state.nodes.find((n) => n.id === "pages")!.vertex!;
+  if (before.kind !== "habit") throw new Error("Not a habit");
+  expect(before.measure?.target).toBe(30);
+  expect(before.measure?.unit).toBe("pp");
+  expect(before.entries).toEqual([
+    { at: 2000, value: 12 },
+    { at: 3000, value: 8 },
+  ]);
+
+  state = apply(
+    state,
+    {
+      type: "setHabitHistory",
+      id: "pages",
+      expectedEntries: before.entries ?? [],
+      entries: [
+        { at: 2000, value: 15 },
+        { at: 3000, value: 18 },
+      ],
+    },
+    5000,
+  );
+  const after = state.nodes.find((n) => n.id === "pages")!.vertex!;
+  if (after.kind !== "habit") throw new Error("Not a habit");
+  expect(after.entries).toEqual([
+    { at: 2000, value: 15 },
+    { at: 3000, value: 18 },
+  ]);
+});

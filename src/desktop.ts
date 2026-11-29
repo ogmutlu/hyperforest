@@ -1,13 +1,14 @@
 import { noteNames, readWorkspace, workspaceFiles } from "./workspaceFiles";
-import { invoke, isTauri } from "@tauri-apps/api/core";
+import { invoke } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
 import { z } from "zod";
 import { apply, syncAchievements, validateState } from "./domainClient";
 import type { Action, State } from "./model";
 import { structureYaml, simpleYaml } from "./export";
-import { STORAGE_KEY, Workspace } from "./storage";
+import { MemoryStorage, STORAGE_KEY, Workspace } from "./storage";
+import { host } from "./host";
 
-export const desktopEnabled = isTauri();
+export const desktopEnabled = host === "desktop";
 const pendingSchema = z.array(
   z.object({ filename: z.string(), contents: z.string() }),
 );
@@ -42,18 +43,6 @@ export function diskPayload(state: State, now: number) {
     structure: structureYaml(state, now),
     simple: simpleYaml(state, now),
   };
-}
-class MemoryStorage {
-  private values = new Map<string, string>();
-  getItem(key: string): string | null {
-    return this.values.get(key) ?? null;
-  }
-  setItem(key: string, value: string): void {
-    this.values.set(key, value);
-  }
-  removeItem(key: string): void {
-    this.values.delete(key);
-  }
 }
 
 export class DesktopWorkspace extends Workspace {

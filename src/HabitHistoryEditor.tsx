@@ -1,18 +1,94 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { localDay, parseDay } from "./calendar";
-import type { Action, GoalNode, HabitEntry } from "./model";
+import type { Action, GoalNode, HabitEntry, HabitMeasure } from "./model";
 import { formatHabitTime, formatHabitValue, parseHabitTime } from "./vertices";
 import { Icon } from "./icons";
+
+function ValuedEntryInput({
+  measure,
+  value,
+  position,
+  disabled,
+  onCommit,
+  onInvalid,
+}: {
+  measure: HabitMeasure;
+  value: number;
+  position: number;
+  disabled: boolean;
+  onCommit: (next: number) => void;
+  onInvalid: (message: string) => void;
+}) {
+  const format = (v: number) =>
+    measure.valueKind === "timeOfDay" ? formatHabitTime(v) : String(v);
+  const [draft, setDraft] = useState(() => format(value));
+  useEffect(() => {
+    setDraft(format(value));
+  }, [value, measure.valueKind]);
+
+  if (measure.valueKind === "timeOfDay") {
+    return (
+      <input
+        type="time"
+        className="habit-entry-input"
+        aria-label={`Edit entry ${position}`}
+        value={draft}
+        disabled={disabled}
+        onChange={(event) => {
+          const raw = event.target.value;
+          setDraft(raw);
+          const parsed = parseHabitTime(raw);
+          if (parsed === null) {
+            onInvalid("Enter a valid time (HH:MM).");
+            return;
+          }
+          onCommit(parsed);
+        }}
+      />
+    );
+  }
+  return (
+    <>
+      <input
+        type="number"
+        className="habit-entry-input"
+        aria-label={`Edit entry ${position}`}
+        min={0}
+        max={1000000000}
+        step="any"
+        value={draft}
+        disabled={disabled}
+        onChange={(event) => {
+          const raw = event.target.value;
+          setDraft(raw);
+          if (raw.trim() === "") {
+            onInvalid("Enter a nonnegative number up to 1000000000.");
+            return;
+          }
+          const parsed = Number(raw);
+          if (!Number.isFinite(parsed) || parsed < 0 || parsed > 1000000000) {
+            onInvalid("Enter a nonnegative number up to 1000000000.");
+            return;
+          }
+          onCommit(parsed);
+        }}
+      />
+      {measure.unit && <span className="habit-entry-unit">{measure.unit}</span>}
+    </>
+  );
+}
 
 const PAGE_SIZE = 14;
 export function HabitHistoryEditor({
   node,
   busy,
+  initialDate,
   run,
   close,
 }: {
   node: GoalNode;
   busy: boolean;
+  initialDate?: string;
   run: (action: Action) => Promise<boolean>;
   close: () => void;
 }) {
@@ -25,9 +101,16 @@ export function HabitHistoryEditor({
   const [records, setRecords] = useState(original);
   const [entries, setEntries] = useState<HabitEntry[]>(originalEntries);
   const today = localDay(Date.now());
-  const [day, setDay] = useState(today);
+  const startDay =
+    initialDate &&
+    parseDay(initialDate) &&
+    initialDate >= "1970-01-01" &&
+    initialDate <= today
+      ? initialDate
+      : today;
+  const [day, setDay] = useState(startDay);
   const [quantity, setQuantity] = useState(
-    String(original.filter((at) => localDay(at) === today).length),
+    String(original.filter((at) => localDay(at) === startDay).length),
   );
   const [newValue, setNewValue] = useState(() =>
     measure?.valueKind === "timeOfDay" ? formatHabitTime(measure.target) : "",
@@ -141,6 +224,15 @@ export function HabitHistoryEditor({
     setError("");
   };
 
+  const updateValuedEntry = (entryIndex: number, nextValue: number) => {
+    setEntries((prev) =>
+      prev.map((item, idx) =>
+        idx === entryIndex ? { ...item, value: nextValue } : item,
+      ),
+    );
+    setError("");
+  };
+
   const selectedDayEntries = measure
     ? entries
         .map((entry, index) => ({ entry, index }))
@@ -216,6 +308,12 @@ export function HabitHistoryEditor({
                   aria-label="Value on date"
                   value={newValue}
                   onChange={(event) => setNewValue(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter") {
+                      event.preventDefault();
+                      addValuedEntry();
+                    }
+                  }}
                   disabled={busy || finished}
                 />
               ) : (
@@ -228,6 +326,12 @@ export function HabitHistoryEditor({
                   placeholder={measure.unit || "Value"}
                   value={newValue}
                   onChange={(event) => setNewValue(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter") {
+                      event.preventDefault();
+                      addValuedEntry();
+                    }
+                  }}
                   disabled={busy || finished}
                 />
               )}
@@ -247,9 +351,18 @@ export function HabitHistoryEditor({
         <div className="habit-day-entries">
           {selectedDayEntries.length ? (
             <ul>
-              {selectedDayEntries.map(({ entry, index }) => (
+              {selectedDayEntries.map(({ entry, index }, pos) => (
                 <li key={`${entry.at}-${index}`}>
-                  <span>{formatHabitValue(measure, entry.value)}</span>
+                  <div className="habit-day-entry-edit">
+                    <ValuedEntryInput
+                      measure={measure}
+                      value={entry.value}
+                      position={pos + 1}
+                      disabled={busy || finished}
+                      onCommit={(nextVal) => updateValuedEntry(index, nextVal)}
+                      onInvalid={(msg) => setError(msg)}
+                    />
+                  </div>
                   <button
                     type="button"
                     className="icon-button danger"
@@ -271,7 +384,7 @@ export function HabitHistoryEditor({
       )}
       <p className="vertex-detail-muted">
         {measure
-          ? "Add or remove entries for any date. Other days stay unchanged. Changes apply when you save."
+          ? "Add, edit, or remove entries for any date. Other days stay unchanged. Changes apply when you save."
           : "Set a day's count to zero to clear it. Other days stay unchanged. Changes apply when you save."}
       </p>
       <div className="habit-history-days">

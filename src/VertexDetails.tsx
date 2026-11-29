@@ -1,7 +1,10 @@
-import { useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { loadAchievementPrefs } from "./achievementPrefs";
+import { playHabitGoalChime, playHabitStepChime } from "./achievementSound";
 import { DeadlineTimer, HabitProgress } from "./Clock";
 import { desktopEnabled } from "./desktop";
+import { computeHabitMomentum, willMeetTodayGoal } from "./habitMomentum";
 import type { Action, GoalNode, State } from "./model";
 import { Icon } from "./icons";
 import {
@@ -28,19 +31,68 @@ export function VertexDetails({
   busy: boolean;
   editing: boolean;
   configure: () => void;
-  changeHistory: () => void;
+  changeHistory: (date?: string) => void;
   run: (action: Action) => Promise<boolean>;
 }) {
   const [error, setError] = useState("");
+  const [calendarOpen, setCalendarOpen] = useState(false);
+  const [pulseKind, setPulseKind] = useState<"step" | "goal" | null>(null);
+  const pulseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [habitInput, setHabitInput] = useState(() =>
     node.vertex?.kind === "habit" &&
     node.vertex.measure?.valueKind === "timeOfDay"
       ? formatHabitTime(currentLocalTimeMinutes(Date.now()))
       : "",
   );
+  useEffect(() => {
+    return () => {
+      if (pulseTimerRef.current !== null) clearTimeout(pulseTimerRef.current);
+    };
+  }, []);
   const vertex = node.vertex;
+  const habitVertex = vertex?.kind === "habit" ? vertex : null;
+  const habitMomentum = useMemo(
+    () => (habitVertex ? computeHabitMomentum(habitVertex) : null),
+    [habitVertex],
+  );
   if (!vertex || vertex.kind === "vanilla") return null;
   const finished = node.finishedAt !== undefined;
+
+  const triggerHabitFeedback = (meetsGoal: boolean, stepIndex: number) => {
+    if (loadAchievementPrefs().sound) {
+      if (meetsGoal) playHabitGoalChime();
+      else playHabitStepChime(stepIndex);
+    }
+    setPulseKind(null);
+    if (pulseTimerRef.current !== null) clearTimeout(pulseTimerRef.current);
+    requestAnimationFrame(() => {
+      setPulseKind(meetsGoal ? "goal" : "step");
+      pulseTimerRef.current = setTimeout(() => {
+        setPulseKind(null);
+        pulseTimerRef.current = null;
+      }, 700);
+    });
+  };
+
+  const recordHabitRepetition = () => {
+    if (!habitVertex) return;
+    const { meetsGoal, stepIndex } = willMeetTodayGoal(habitVertex);
+    void run({ type: "recordHabit", id: node.id }).then((ok) => {
+      if (ok) triggerHabitFeedback(meetsGoal, stepIndex);
+    });
+  };
+
+  const recordHabitValue = async (parsed: number): Promise<boolean> => {
+    if (!habitVertex) return false;
+    const { meetsGoal, stepIndex } = willMeetTodayGoal(habitVertex, parsed);
+    const ok = await run({
+      type: "recordHabit",
+      id: node.id,
+      value: parsed,
+    });
+    if (ok) triggerHabitFeedback(meetsGoal, stepIndex);
+    return ok;
+  };
   return (
     <div className={`vertex-details vertex-details-${vertex.kind}`}>
       <Icon name={vertex.kind} size={18} />
@@ -118,12 +170,42 @@ export function VertexDetails({
       )}
       {vertex.kind === "habit" && (
         <>
-          <span className="habit-progress" aria-label="Habit progress">
+          <span
+            className={`habit-progress${pulseKind ? ` habit-pulse-${pulseKind}` : ""}`}
+            aria-label="Habit progress"
+          >
             <HabitProgress vertex={vertex} state={state} nodeId={node.id} />
           </span>
           <span className="vertex-detail-muted">
             {formatHabitLifetimeText(vertex)}
           </span>
+          {habitMomentum && (
+            <button
+              type="button"
+              className={`habit-week-strip${pulseKind ? ` habit-pulse-${pulseKind}` : ""}`}
+              aria-label={`Last 7 days (${habitMomentum.recentMet} of ${habitMomentum.recentScheduled} recent days). Open habit calendar`}
+              title={habitMomentum.encouragement}
+              onClick={() => setCalendarOpen(true)}
+            >
+              {habitMomentum.currentStreak > 0 && (
+                <span className="habit-streak-pill" aria-hidden="true">
+                  <Icon name="flame" size={12} />
+                  {habitMomentum.currentStreak}d
+                </span>
+              )}
+              <span className="habit-week-dots" aria-hidden="true">
+                {habitMomentum.last7Days.map((day) => (
+                  <span
+                    key={day.iso}
+                    className={`habit-week-dot tier-${day.tier}${day.isToday ? " today" : ""}`}
+                    title={day.ariaLabel}
+                  >
+                    {day.shortWeekday[0]}
+                  </span>
+                ))}
+              </span>
+            </button>
+          )}
           <div
             className="habit-actions"
             role="group"
@@ -154,11 +236,7 @@ export function VertexDetails({
                     return;
                   }
                   setError("");
-                  void run({
-                    type: "recordHabit",
-                    id: node.id,
-                    value: parsed,
-                  }).then((ok) => {
+                  void recordHabitValue(parsed).then((ok) => {
                     if (ok && m.valueKind === "number") setHabitInput("");
                   });
                 }}
@@ -190,7 +268,7 @@ export function VertexDetails({
                 )}
                 <button
                   type="submit"
-                  className="icon-button hover-label-button"
+                  className={`icon-button hover-label-button habit-record-btn${pulseKind ? ` habit-pulse-${pulseKind}` : ""}`}
                   aria-label="Record value"
                   title="Record value"
                   disabled={busy || finished}
@@ -203,13 +281,11 @@ export function VertexDetails({
               </form>
             ) : (
               <button
-                className="icon-button hover-label-button"
+                className={`icon-button hover-label-button habit-record-btn${pulseKind ? ` habit-pulse-${pulseKind}` : ""}`}
                 aria-label="Record repetition"
                 title="Record repetition"
                 disabled={busy || finished}
-                onClick={() => {
-                  void run({ type: "recordHabit", id: node.id });
-                }}
+                onClick={recordHabitRepetition}
               >
                 <Icon name="plus" size={16} />
                 <span className="hover-label" aria-hidden="true">
@@ -239,7 +315,15 @@ export function VertexDetails({
             <HabitHistory
               state={state}
               nodeId={node.id}
+              nodeTitle={node.title}
               vertex={vertex}
+              open={calendarOpen}
+              onOpenChange={setCalendarOpen}
+              onQuickRecord={recordHabitRepetition}
+              onQuickRecordValue={recordHabitValue}
+              onConfigure={configure}
+              busy={busy}
+              finished={finished}
               {...(!finished ? { changeHistory } : {})}
             />
             <button
@@ -247,7 +331,7 @@ export function VertexDetails({
               aria-label="Change habit history"
               title="Change habit history"
               disabled={busy || finished}
-              onClick={changeHistory}
+              onClick={() => changeHistory()}
             >
               <Icon name="pencil" size={16} />
               <span className="hover-label" aria-hidden="true">
@@ -259,14 +343,19 @@ export function VertexDetails({
       )}
       {!finished &&
         (vertex.kind === "deadline" ||
-          (editing && vertex.kind === "habit")) && (
+          (vertex.kind === "habit" &&
+            (editing || Boolean(vertex.measure)))) && (
           <button
             className="quiet-button vertex-configure"
             disabled={busy}
             onClick={configure}
           >
             <Icon name="pencil" size={14} />{" "}
-            {vertex.kind === "deadline" ? "Change deadline" : "Edit frequency"}
+            {vertex.kind === "deadline"
+              ? "Change deadline"
+              : vertex.measure
+                ? "Edit target"
+                : "Edit frequency"}
           </button>
         )}
       {error && (

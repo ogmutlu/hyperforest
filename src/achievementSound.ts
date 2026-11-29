@@ -1,7 +1,8 @@
 /** Steam-style Web Audio API synthesized achievement & daily-win chimes. */
 import type { AchievementTier } from "./model";
 
-export type ChimeKind = AchievementTier | "daily" | "summary";
+export type ChimeKind =
+  AchievementTier | "daily" | "summary" | "habitStep" | "habitGoal";
 
 const IDLE_CLOSE_MS = 400;
 
@@ -71,6 +72,27 @@ interface ToneSpec {
  * - Daily win: lighter, snappier version of the Steam chime.
  */
 const CHIMES: Record<ChimeKind, ToneSpec[]> = {
+  habitStep: [
+    // Crisp, tactile marimba-like pop for logging a single habit repetition
+    { freq: 523.25, delay: 0.0, dur: 0.14, gain: 0.085, type: "triangle" },
+    { freq: 783.99, delay: 0.015, dur: 0.12, gain: 0.04, type: "sine" },
+    { freq: 1046.5, delay: 0.02, dur: 0.09, gain: 0.02, type: "sine" },
+  ],
+  habitGoal: [
+    // Warm, uplifting major-chord bloom when today's habit target is met
+    { freq: 523.25, delay: 0.0, dur: 0.24, gain: 0.085, type: "triangle" },
+    { freq: 659.25, delay: 0.055, dur: 0.3, gain: 0.08, type: "sine" },
+    { freq: 783.99, delay: 0.11, dur: 0.42, gain: 0.095, type: "sine" },
+    {
+      freq: 1046.5,
+      delay: 0.16,
+      dur: 0.52,
+      gain: 0.075,
+      type: "sine",
+      detune: 4,
+    },
+    { freq: 1567.98, delay: 0.175, dur: 0.34, gain: 0.025, type: "sine" },
+  ],
   daily: [
     { freq: 587.33, delay: 0.0, dur: 0.16, gain: 0.09, type: "triangle" },
     { freq: 880.0, delay: 0.075, dur: 0.42, gain: 0.11, type: "sine" },
@@ -216,8 +238,12 @@ async function playChimeAsync(
     }
 
     const start = ctx.currentTime + 0.01;
-    // Slight ascending pitch climb for back-to-back combo unlocks (+1 semitone per step, max +4).
-    const pitchScale = Math.pow(2, Math.min(Math.max(0, comboIndex), 4) / 12);
+    // Slight ascending pitch climb for back-to-back combo unlocks or habit steps.
+    const maxSteps = kind === "habitStep" ? 7 : 4;
+    const pitchScale = Math.pow(
+      2,
+      Math.min(Math.max(0, comboIndex), maxSteps) / 12,
+    );
     const filter = ctx.createBiquadFilter();
     filter.type = "lowpass";
     filter.frequency.setValueAtTime(
@@ -304,4 +330,12 @@ async function playChimeAsync(
 
 export function playAchievementChime(kind: ChimeKind, comboIndex = 0): void {
   void playChimeAsync(kind, comboIndex);
+}
+
+export function playHabitStepChime(stepIndex = 0): void {
+  void playChimeAsync("habitStep", stepIndex);
+}
+
+export function playHabitGoalChime(): void {
+  void playChimeAsync("habitGoal", 0);
 }
