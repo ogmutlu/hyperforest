@@ -8,6 +8,26 @@ use tauri::{
     Emitter, Manager, State,
 };
 
+pub const WIDGET_LABEL: &str = "focus-widget";
+
+#[derive(Clone, serde::Deserialize, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FocusDayDisplay {
+    hours_text: String,
+    color: String,
+    text: String,
+}
+
+#[derive(Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct WidgetState<'a> {
+    focus_name: &'a str,
+    timer: &'a str,
+    today: Option<&'a FocusDayDisplay>,
+    running: bool,
+    paused: bool,
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Activity {
     Idle,
@@ -106,6 +126,7 @@ pub fn install(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     let focus_name =
         MenuItem::with_id(app, "focus-name", "No active session", false, None::<&str>)?;
     let open = MenuItem::with_id(app, "open", "Open hyperforest", true, None::<&str>)?;
+    let widget = MenuItem::with_id(app, "open-widget", "Open focus widget", true, None::<&str>)?;
     let toggle = MenuItem::with_id(app, "toggle-focus", "Start a session…", true, None::<&str>)?;
     // Native menus use & for mnemonics; && displays a literal ampersand.
     let finish = MenuItem::with_id(app, "finish", "Save && finish", false, None::<&str>)?;
@@ -119,6 +140,7 @@ pub fn install(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
             &focus_name,
             &separator,
             &open,
+            &widget,
             &toggle,
             &finish,
             &quit_separator,
@@ -139,8 +161,8 @@ pub fn install(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         .menu(&menu)
         .on_menu_event(|app, event| match event.id.as_ref() {
             "open" => show_window(app),
-            "toggle-focus" | "finish" | "quit" => {
-                let sent = app.emit("hyperforest-tray-action", event.id.as_ref());
+            "open-widget" | "toggle-focus" | "finish" | "quit" => {
+                let sent = app.emit_to("main", "hyperforest-tray-action", event.id.as_ref());
                 if sent.is_err() {
                     show_window(app);
                 }
@@ -162,13 +184,28 @@ pub fn install(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
 
 #[tauri::command]
 pub async fn desktop_tray_state(
+    app: tauri::AppHandle,
     focus_name: String,
     timer: String,
+    today: Option<FocusDayDisplay>,
     running: bool,
     paused: bool,
     state: State<'_, TrayControls>,
 ) -> Result<(), String> {
     let activity = Activity::from_flags(running, paused)?;
+    let widget_state = WidgetState {
+        focus_name: &focus_name,
+        timer: &timer,
+        today: today.as_ref(),
+        running,
+        paused,
+    };
+    #[cfg(target_os = "linux")]
+    crate::panel::update(&app, &widget_state);
+    if let Some(widget) = app.get_webview_window(WIDGET_LABEL) {
+        // The widget may close while a timer update is in flight.
+        let _ = widget.emit_to(WIDGET_LABEL, "hyperforest-widget-state", widget_state);
+    }
     let status = match activity {
         Activity::Idle => "hyperforest · Ready".to_owned(),
         Activity::Running => format!("Focusing · {timer}"),

@@ -1,0 +1,12 @@
+{
+  "KPackageStructure": "Plasma/Applet",
+  "KPlugin": {
+    "Id": "io.github.ogmutlu.hyperforest.focus",
+    "Name": "Hyperforest Focus",
+    "Description": "Show and control the Hyperforest focus timer from the panel.",
+    "Icon": "preferences-system-time-symbolic",
+    "Category": "Date and Time",
+    "License": "MIT"
+  },
+  "X-Plasma-API-Minimum-Version": "6.2"
+}

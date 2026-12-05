@@ -1,0 +1,7 @@
+{
+  "uuid": "hyperforest-focus@ogmutlu",
+  "name": "Hyperforest Focus",
+  "description": "Show and control the Hyperforest focus timer from the panel.",
+  "icon": "preferences-system-time-symbolic",
+  "max-instances": -1
+}

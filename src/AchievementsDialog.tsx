@@ -86,13 +86,13 @@ export function AchievementsDialog({
   evaluation,
   prefs,
   onChangePrefs,
-  focusAchievementId,
+  focusedAchievementIds,
   close,
 }: {
   evaluation: AchievementEvaluation;
   prefs: AchievementPrefs;
   onChangePrefs: (next: AchievementPrefs) => void;
-  focusAchievementId?: string | undefined;
+  focusedAchievementIds: readonly string[];
   close: () => void;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
@@ -115,12 +115,13 @@ export function AchievementsDialog({
   }, []);
 
   useEffect(() => {
-    if (!focusAchievementId) return;
+    const [first] = focusedAchievementIds;
+    if (!first) return;
     const card = ref.current?.querySelector<HTMLElement>(
-      `[data-achievement-id="${CSS.escape(focusAchievementId)}"]`,
+      `[data-achievement-id="${CSS.escape(first)}"]`,
     );
     card?.scrollIntoView({ block: "center", behavior: "smooth" });
-  }, [focusAchievementId]);
+  }, [focusedAchievementIds]);
 
   const coreUnlocked = useMemo(
     () => evaluation.core.filter((item) => item.unlockedAt !== null).length,
@@ -310,6 +311,18 @@ export function AchievementsDialog({
             </button>
             <button
               type="button"
+              className="quiet-button"
+              role="switch"
+              aria-checked={prefs.duringFocus}
+              title="Open achievements and play enabled sounds during focus. The first 15- and 30-minute notices arrive together at one hour of focus for the day."
+              onClick={() =>
+                onChangePrefs({ ...prefs, duringFocus: !prefs.duringFocus })
+              }
+            >
+              During focus: {prefs.duringFocus ? "On" : "Off"}
+            </button>
+            <button
+              type="button"
               className="primary-button"
               onClick={close}
               aria-label="Close achievements"
@@ -336,7 +349,8 @@ export function AchievementsDialog({
               {dailyApplicable.map((win) => (
                 <div
                   key={win.id}
-                  className={`daily-win-pill${win.completed ? " completed" : ""}`}
+                  data-achievement-id={win.id}
+                  className={`daily-win-pill${win.completed ? " completed" : ""}${focusedAchievementIds.includes(win.id) ? " highlighted" : ""}`}
                 >
                   <span className="daily-win-check" aria-hidden="true">
                     <Icon name={win.completed ? "check" : "flame"} size={14} />
@@ -376,7 +390,7 @@ export function AchievementsDialog({
                   <AchievementCard
                     key={`almost-${item.id}`}
                     item={item}
-                    highlighted={item.id === focusAchievementId}
+                    highlighted={focusedAchievementIds.includes(item.id)}
                   />
                 ))}
               </div>
@@ -453,7 +467,7 @@ export function AchievementsDialog({
                   <AchievementCard
                     key={item.id}
                     item={item}
-                    highlighted={item.id === focusAchievementId}
+                    highlighted={focusedAchievementIds.includes(item.id)}
                   />
                 ))}
               </div>

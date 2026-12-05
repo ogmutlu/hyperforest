@@ -1,0 +1,220 @@
+.hyperforest-panel {
+  padding: 0;
+}
+
+.hyperforest-chip {
+  spacing: 5px;
+  padding: 3px 7px;
+  border: 1px solid #34404d;
+  border-radius: 7px;
+  background-color: #0b1017;
+}
+
+.hyperforest-panel:checked .hyperforest-chip,
+.hyperforest-panel:hover .hyperforest-chip,
+.hyperforest-panel:focus .hyperforest-chip {
+  background-color: #18232c;
+}
+
+.hyperforest-chip-text {
+  min-width: 59px;
+  color: #d7dedf;
+  font-size: 12px;
+  font-weight: 600;
+  text-align: center;
+}
+
+.hyperforest-chip-status {
+  min-width: 8px;
+  font-size: 9px;
+  text-align: center;
+}
+
+.hyperforest-chip.vertical {
+  padding-left: 2px;
+  padding-right: 2px;
+}
+
+.hyperforest-chip.vertical .hyperforest-chip-text {
+  min-width: 0;
+  font-size: 10px;
+}
+
+.hyperforest-card {
+  width: 330px;
+  padding: 12px;
+  spacing: 10px;
+  border: 1px solid #34404d;
+  border-radius: 10px;
+  background-color: #0b1017;
+  color: #d7dedf;
+}
+
+.hyperforest-header,
+.hyperforest-actions {
+  spacing: 6px;
+}
+
+.hyperforest-brand {
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.hyperforest-status-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 3px;
+}
+
+.hyperforest-status {
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.hyperforest-summary {
+  padding: 13px;
+  spacing: 3px;
+  border: 1px solid #34404d;
+  border-radius: 9px;
+  background-gradient-direction: vertical;
+  background-gradient-start: #182631;
+  background-gradient-end: #101922;
+}
+
+.hyperforest-task {
+  font-family: serif;
+  font-size: 20px;
+  text-align: center;
+}
+
+.hyperforest-timer {
+  font-family: monospace;
+  font-size: 34px;
+  text-align: center;
+}
+
+.hyperforest-action {
+  padding: 8px 10px;
+  border: 1px solid #34404d;
+  border-radius: 7px;
+  background-color: #18232c;
+  color: #d7dedf;
+  font-size: 12px;
+}
+
+.hyperforest-action:hover,
+.hyperforest-action:active {
+  background-color: #253341;
+}
+
+.hyperforest-action:focus {
+  border-color: #dfc491;
+}
+
+.hyperforest-primary {
+  background-color: #dfc491;
+  color: #211b13;
+  font-weight: 600;
+}
+
+.hyperforest-primary:hover,
+.hyperforest-primary:active {
+  background-color: #f0d7a8;
+}
+
+.hyperforest-desktop-card {
+  width: 390px;
+  padding: 18px;
+  spacing: 14px;
+  border-radius: 16px;
+}
+
+.hyperforest-desktop-card .hyperforest-brand {
+  font-size: 17px;
+}
+
+.hyperforest-focus-disc {
+  min-height: 184px;
+  padding: 0;
+  border-radius: 12px;
+}
+
+.hyperforest-focus-ring {
+  width: 172px;
+  height: 172px;
+  border: 1px solid rgba(128, 201, 188, 0.26);
+  border-radius: 87px;
+}
+
+.hyperforest-focus-ring.inner {
+  width: 150px;
+  height: 150px;
+  border-color: rgba(128, 201, 188, 0.13);
+  border-radius: 76px;
+}
+
+.hyperforest-desktop-card.paused .hyperforest-focus-ring {
+  border-color: rgba(223, 196, 145, 0.26);
+}
+
+.hyperforest-desktop-card.paused .hyperforest-focus-ring.inner {
+  border-color: rgba(223, 196, 145, 0.13);
+}
+
+.hyperforest-desktop-card.idle .hyperforest-focus-ring {
+  border-color: rgba(164, 177, 187, 0.26);
+}
+
+.hyperforest-desktop-card.idle .hyperforest-focus-ring.inner {
+  border-color: rgba(164, 177, 187, 0.13);
+}
+
+.hyperforest-desktop-summary-text {
+  padding: 0 13px;
+  spacing: 7px;
+}
+
+.hyperforest-desktop-card .hyperforest-task {
+  font-size: 23px;
+}
+
+.hyperforest-desktop-card .hyperforest-timer {
+  font-size: 49px;
+}
+
+.hyperforest-today-row {
+  padding: 8px 8px 8px 13px;
+  spacing: 10px;
+  border: 1px solid #34404d;
+  border-radius: 9px;
+  background-color: #15212b;
+}
+
+.hyperforest-today-label {
+  color: #d7dedf;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.hyperforest-today-badge {
+  min-width: 60px;
+  padding: 7px 12px;
+  border: 1px solid;
+  border-radius: 7px;
+  font-family: monospace;
+  font-size: 23px;
+  font-weight: 600;
+  text-align: center;
+}
+
+.hyperforest-today-badge.compact {
+  min-width: 0;
+  padding: 1px 5px;
+  border-radius: 4px;
+  font-size: 11px;
+}
+
+.hyperforest-chip.vertical .hyperforest-today-badge.compact {
+  padding: 1px 3px;
+  font-size: 10px;
+}

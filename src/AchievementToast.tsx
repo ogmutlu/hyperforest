@@ -10,7 +10,7 @@ import type { ChimeKind } from "./achievementSound";
 
 export interface ToastNotice {
   key: string;
-  achievementId?: string;
+  achievementIds?: string[];
   kind: "achievement" | "endless" | "daily" | "summary";
   tier: AchievementTier | "daily";
   icon: IconName;
@@ -18,6 +18,30 @@ export interface ToastNotice {
   title: string;
   subtitle: string;
   shimmer?: boolean;
+}
+
+export function announceAchievement(
+  current: ToastNotice,
+  soundEnabled: boolean,
+  comboIndex = 0,
+): void {
+  if (soundEnabled) {
+    const chime: ChimeKind =
+      current.kind === "daily"
+        ? "daily"
+        : current.kind === "summary"
+          ? "summary"
+          : current.tier === "daily"
+            ? "daily"
+            : current.tier;
+    playAchievementChime(chime, comboIndex);
+  }
+  if (desktopEnabled) {
+    void invoke("desktop_notify", {
+      title: `${current.eyebrow}: ${current.title}`,
+      body: current.subtitle,
+    }).catch(() => {});
+  }
 }
 
 const CONFETTI_PALETTES: Record<AchievementTier | "daily", readonly string[]> =
@@ -96,12 +120,12 @@ export function AchievementToast({
   paused: boolean;
   aboveDock?: boolean;
   soundEnabled: boolean;
-  onShift: () => void;
-  onInspect: (achievementId?: string) => void;
+  onShift: (key: string) => void;
+  onInspect: (achievementIds: string[]) => void;
 }) {
   const current = queue[0];
   const [combo, setCombo] = useState(1);
-  const playedKey = useRef<string | null>(null);
+  const played = useRef(new WeakSet<ToastNotice>());
   const comboRef = useRef(0);
   const popoverRef = useRef<HTMLDivElement>(null);
 
@@ -112,28 +136,12 @@ export function AchievementToast({
       return;
     }
     if (paused) return;
-    if (playedKey.current !== current.key) {
-      playedKey.current = current.key;
+    if (!played.current.has(current)) {
+      played.current.add(current);
       comboRef.current += 1;
       const currentCombo = comboRef.current;
       setCombo(currentCombo);
-      if (soundEnabled) {
-        const chime: ChimeKind =
-          current.kind === "daily"
-            ? "daily"
-            : current.kind === "summary"
-              ? "summary"
-              : current.tier === "daily"
-                ? "daily"
-                : current.tier;
-        playAchievementChime(chime, currentCombo - 1);
-      }
-      if (desktopEnabled) {
-        void invoke("desktop_notify", {
-          title: `${current.eyebrow}: ${current.title}`,
-          body: current.subtitle,
-        }).catch(() => {});
-      }
+      announceAchievement(current, soundEnabled, currentCombo - 1);
     }
   }, [current, paused, soundEnabled]);
 
@@ -203,8 +211,8 @@ export function AchievementToast({
           type="button"
           className="achievement-toast-body"
           onClick={() => {
-            onInspect(current.achievementId);
-            onShift();
+            onInspect(current.achievementIds ?? []);
+            onShift(current.key);
           }}
         >
           <span className="achievement-toast-badge" aria-hidden="true">
@@ -226,7 +234,7 @@ export function AchievementToast({
           type="button"
           className="icon-button achievement-toast-close"
           aria-label="Dismiss achievement notification"
-          onClick={onShift}
+          onClick={() => onShift(current.key)}
         >
           <Icon name="close" size={14} />
         </button>

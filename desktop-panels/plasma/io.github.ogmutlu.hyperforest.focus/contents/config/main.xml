@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<kcfg xmlns="http://www.kde.org/standards/kcfg/1.0">
+    <kcfgfile name=""/>
+    <group name="General">
+        <entry name="showSeconds" type="Bool">
+            <label>Show seconds</label>
+            <default>false</default>
+        </entry>
+        <entry name="showToday" type="Bool">
+            <label>Show today's focus</label>
+            <default>true</default>
+        </entry>
+    </group>
+</kcfg>

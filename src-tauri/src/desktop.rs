@@ -14,6 +14,42 @@ async fn desktop_show_window(app: tauri::AppHandle) {
     show_window(&app);
 }
 #[tauri::command]
+async fn desktop_open_widget(app: tauri::AppHandle) -> Result<(), String> {
+    if let Some(window) = app.get_webview_window(tray::WIDGET_LABEL) {
+        window.unminimize().map_err(|error| error.to_string())?;
+        return window.set_focus().map_err(|error| error.to_string());
+    }
+    tauri::WebviewWindowBuilder::new(
+        &app,
+        tray::WIDGET_LABEL,
+        tauri::WebviewUrl::App("index.html".into()),
+    )
+    .title("Hyperforest Focus Widget")
+    .inner_size(340.0, 164.0)
+    .resizable(false)
+    .build()
+    .map_err(|error| error.to_string())?;
+    Ok(())
+}
+
+#[tauri::command]
+async fn desktop_widget_action(window: tauri::WebviewWindow, action: String) -> Result<(), String> {
+    use tauri::Emitter;
+
+    if window.label() != tray::WIDGET_LABEL {
+        return Err("This action requires the focus widget.".into());
+    }
+    match action.as_str() {
+        "open" => show_window(window.app_handle()),
+        "toggle-focus" | "finish" => window
+            .emit_to("main", "hyperforest-tray-action", action)
+            .map_err(|error| error.to_string())?,
+        _ => return Err("Unknown focus widget action.".into()),
+    }
+    Ok(())
+}
+
+#[tauri::command]
 async fn desktop_quit(app: tauri::AppHandle) {
     app.exit(0);
 }
@@ -338,10 +374,15 @@ pub fn run() {
                 config: directory.join("data-directory"),
             });
             tray::install(app)?;
+            #[cfg(target_os = "linux")]
+            crate::panel::install(app);
             Ok(())
         })
         .on_window_event(|window, event| {
-            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+            if window.label() == "main" {
+                let tauri::WindowEvent::CloseRequested { api, .. } = event else {
+                    return;
+                };
                 api.prevent_close();
                 let _ = window.hide();
             }
@@ -349,7 +390,8 @@ pub fn run() {
     #[cfg(feature = "benchmark")]
     let builder = builder
         .on_page_load(|webview, payload| {
-            if benchmark::directory().is_some()
+            if webview.label() == "main"
+                && benchmark::directory().is_some()
                 && payload.event() == tauri::webview::PageLoadEvent::Finished
             {
                 if let Err(error) = webview.eval(include_str!("benchmark.js")) {
@@ -362,6 +404,8 @@ pub fn run() {
             archive::desktop_import_archive,
             tray::desktop_tray_state,
             desktop_show_window,
+            desktop_open_widget,
+            desktop_widget_action,
             desktop_quit,
             desktop_notify,
             desktop_load,
@@ -382,6 +426,8 @@ pub fn run() {
         archive::desktop_import_archive,
         tray::desktop_tray_state,
         desktop_show_window,
+        desktop_open_widget,
+        desktop_widget_action,
         desktop_quit,
         desktop_notify,
         desktop_load,

@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "focus-widget",
+  "platforms": ["linux", "macOS", "windows"],
+  "windows": ["focus-widget"],
+  "permissions": ["core:event:allow-listen", "core:event:allow-unlisten"]
+}

@@ -10,38 +10,17 @@ import {
   matchingSessionIndices,
   parseDay,
 } from "./calendar";
-import { formatTime, shortTime } from "./presentation";
+import {
+  FOCUS_COLOR_TIERS,
+  focusDayColor,
+  formatTime,
+  shortTime,
+} from "./presentation";
 import { Icon } from "./icons";
 import { DateField } from "./DateField";
 import { loadHistoryRange, saveHistoryRange } from "./historyRange";
 
 const PAGE_SIZE = 100;
-
-const FOCUS_COLOR_TIERS = [
-  { label: "—", color: "#A4A9B3", text: "#0b1017" },
-  { label: "0.0–1.9h", color: "#DC0C00", text: "#ffffff" },
-  { label: "2.0–3.9h", color: "#ED7E07", text: "#0b1017" },
-  { label: "4.0–4.9h", color: "#D9AF00", text: "#0b1017" },
-  { label: "5.0–5.9h", color: "#00C424", text: "#0b1017" },
-  { label: "6.0–7.4h", color: "#00ADC4", text: "#0b1017" },
-  { label: "7.5h+", color: "#374DF5", text: "#ffffff" },
-] as const;
-
-function focusDayColor(ms: number): {
-  hoursText: string;
-  color: string;
-  text: string;
-} {
-  if (ms <= 0) return { hoursText: "—", color: "#A4A9B3", text: "#0b1017" };
-  const exactHours = ms / 3600000;
-  const hoursText = (Math.floor(exactHours * 10) / 10).toFixed(1);
-  if (exactHours < 2.0) return { hoursText, color: "#DC0C00", text: "#ffffff" };
-  if (exactHours < 4.0) return { hoursText, color: "#ED7E07", text: "#0b1017" };
-  if (exactHours < 5.0) return { hoursText, color: "#D9AF00", text: "#0b1017" };
-  if (exactHours < 6.0) return { hoursText, color: "#00C424", text: "#0b1017" };
-  if (exactHours < 7.5) return { hoursText, color: "#00ADC4", text: "#0b1017" };
-  return { hoursText, color: "#374DF5", text: "#ffffff" };
-}
 
 function FocusMonthCalendar({
   state,

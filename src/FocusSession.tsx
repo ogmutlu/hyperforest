@@ -1,9 +1,11 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { CSSProperties } from "react";
 import type { Focus } from "./model";
 import { FocusTimer } from "./Clock";
 import { ActionMenu } from "./ActionMenu";
 import { Icon } from "./icons";
+
+const SHOW_SECONDS_KEY = "hyperforest.focus.show-seconds";
 
 /** Timer size is local presentation state. Only explicit actions change time. */
 export function FocusSession({
@@ -13,6 +15,7 @@ export function FocusSession({
   busy,
   error,
   minimized,
+  persistPreferences,
   onMinimize,
   onExpand,
   onPause,
@@ -26,6 +29,7 @@ export function FocusSession({
   busy: boolean;
   error: string;
   minimized: boolean;
+  persistPreferences: boolean;
   onMinimize: () => void;
   onExpand: () => void;
   onPause: () => void;
@@ -35,6 +39,36 @@ export function FocusSession({
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const running = focus.runningSince !== null;
+  const [showSeconds, setShowSeconds] = useState(() => {
+    try {
+      return (
+        !persistPreferences ||
+        localStorage.getItem(SHOW_SECONDS_KEY) !== "false"
+      );
+    } catch {
+      return true;
+    }
+  });
+  const switchSeconds = (
+    <button
+      type="button"
+      className="quiet-button"
+      role="switch"
+      aria-checked={showSeconds}
+      onClick={() => {
+        const next = !showSeconds;
+        setShowSeconds(next);
+        if (!persistPreferences) return;
+        try {
+          localStorage.setItem(SHOW_SECONDS_KEY, String(next));
+        } catch {
+          /* The current timer can still change its display. */
+        }
+      }}
+    >
+      Show seconds {showSeconds && <Icon name="check" size={16} />}
+    </button>
+  );
   useEffect(() => {
     if (minimized) dialog.current?.close();
     else if (!dialog.current?.open) {
@@ -91,7 +125,7 @@ export function FocusSession({
             <div className="eyebrow">ONE THING. YOUR WHOLE ATTENTION.</div>
             <h2>{title}</h2>
             <div className="focus-timer" data-testid="focus-timer">
-              <FocusTimer focus={focus} />
+              <FocusTimer focus={focus} showSeconds={showSeconds} />
             </div>
             <p className="focus-status" role="status">
               {running ? "Focusing" : "Paused"}
@@ -114,6 +148,7 @@ export function FocusSession({
                 Save & finish <Icon name="check" />
               </button>
               <ActionMenu label="Session actions">
+                {switchSeconds}
                 <button
                   className="quiet-button danger"
                   disabled={busy}
@@ -144,7 +179,8 @@ export function FocusSession({
           <div className="focus-dock-summary">
             <strong title={title}>{title}</strong>
             <small>
-              {running ? "Focusing" : "Paused"} · <FocusTimer focus={focus} />
+              {running ? "Focusing" : "Paused"} ·{" "}
+              <FocusTimer focus={focus} showSeconds={showSeconds} />
             </small>
           </div>
           <button
@@ -159,6 +195,7 @@ export function FocusSession({
             Expand
           </button>
           <ActionMenu label="Session actions" above>
+            {switchSeconds}
             <button className="quiet-button" disabled={busy} onClick={onFinish}>
               Save & finish
             </button>

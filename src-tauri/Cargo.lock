@@ -1308,10 +1308,11 @@ dependencies = [
 
 [[package]]
 name = "hyperforest-desktop"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "chrono",
  "fs2",
+ "gio",
  "serde",
  "serde_json",
  "tauri",

@@ -1,0 +1,8 @@
+{
+  "uuid": "hyperforest-focus-desktop@ogmutlu",
+  "name": "Hyperforest Focus",
+  "description": "A desktop focus timer with controls for the current Hyperforest session.",
+  "icon": "preferences-system-time-symbolic",
+  "max-instances": -1,
+  "prevent-decorations": true
+}

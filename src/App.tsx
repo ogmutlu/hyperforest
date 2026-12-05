@@ -9,13 +9,15 @@ import { InspectorNotes } from "./InspectorNotes";
 import { HabitHistoryEditor } from "./HabitHistoryEditor";
 import { VertexContextMenu } from "./VertexContextMenu";
 import type { VertexMenuItem } from "./VertexContextMenu";
-import { AchievementToast } from "./AchievementToast";
+import { AchievementToast, announceAchievement } from "./AchievementToast";
 import type { ToastNotice } from "./AchievementToast";
 import {
   AchievementsDialog,
   formatAchievementProgress,
 } from "./AchievementsDialog";
 import {
+  FIRST_HOUR_DAILY_WIN,
+  isEarlyDailyFocusWin,
   loadAchievementPrefs,
   loadSeenDailyWins,
   saveAchievementPrefs,
@@ -52,10 +54,12 @@ import {
   evaluateAchievements,
   focusElapsed,
   subtreeIds,
+  todayTime,
   totals,
 } from "./domainClient";
 import type { Action, GoalNode, State, VertexSettings } from "./model";
 import { DesktopWorkspace, desktopEnabled } from "./desktop";
+import { invoke } from "@tauri-apps/api/core";
 import { host } from "./host";
 import { openDesktopArchive, saveArchive } from "./archiveTransfer";
 import { exportArchive, archiveBackup } from "./export";
@@ -82,7 +86,7 @@ export function Dialog({
   initialFocus,
 }: {
   children: React.ReactNode;
-  close: () => void;
+  close?: () => void;
   label: string;
   className?: string;
   initialFocus?: React.RefObject<HTMLElement | null>;
@@ -108,16 +112,18 @@ export function Dialog({
       aria-label={label}
       onCancel={(event) => {
         event.preventDefault();
-        close();
+        close?.();
       }}
     >
-      <button
-        className="icon-button dialog-close"
-        aria-label="Close dialog"
-        onClick={close}
-      >
-        <Icon name="close" />
-      </button>
+      {close && (
+        <button
+          className="icon-button dialog-close"
+          aria-label="Close dialog"
+          onClick={close}
+        >
+          <Icon name="close" />
+        </button>
+      )}
       {children}
       {error && (
         <p className="inline-error" role="alert">
@@ -386,22 +392,27 @@ export function App({
     | "import"
     | null
   >(null);
-  const [focusAchievementId, setFocusAchievementId] = useState<
-    string | undefined
-  >(undefined);
+  const [focusedAchievementIds, setFocusedAchievementIds] = useState<string[]>(
+    [],
+  );
   const [habitHistoryDate, setHabitHistoryDate] = useState<string | undefined>(
     undefined,
   );
   const [achievementPrefs, setAchievementPrefs] = useState(() =>
-    practice ? { popups: false, sound: false } : loadAchievementPrefs(),
+    practice
+      ? { popups: false, sound: false, duringFocus: false }
+      : loadAchievementPrefs(),
   );
   const [toastQueue, setToastQueue] = useState<ToastNotice[]>([]);
   const previousUnlockedIds = useRef<Set<string>>(
     new Set((state.achievements ?? []).map((item) => item.id)),
   );
   const suppressNextAchievementToast = useRef(false);
-  const shiftToast = useCallback(() => {
-    setToastQueue((queue) => queue.slice(1));
+  const dailyNoticesSeen = useRef<{ day: string; ids: Set<string> } | null>(
+    null,
+  );
+  const shiftToast = useCallback((key: string) => {
+    setToastQueue((queue) => queue.filter((notice) => notice.key !== key));
   }, []);
   const updateAchievementPrefs = useCallback(
     (next: typeof achievementPrefs) => {
@@ -410,6 +421,10 @@ export function App({
     },
     [practice],
   );
+  const focus = state.focus;
+  const running = focus?.runningSince != null;
+  const notifyDuringFocus =
+    running && achievementPrefs.duringFocus && achievementPrefs.popups;
   const achievementEvaluation = useMemo(
     () => (practice ? null : evaluateAchievements(state, Date.now())),
     [state, practice],
@@ -440,10 +455,16 @@ export function App({
     );
     const prev = previousUnlockedIds.current;
     previousUnlockedIds.current = currentIds;
+    const seenForDay = (day: string) => {
+      if (dailyNoticesSeen.current?.day !== day) {
+        dailyNoticesSeen.current = { day, ids: loadSeenDailyWins(day) };
+      }
+      return dailyNoticesSeen.current.ids;
+    };
     if (suppressNextAchievementToast.current) {
       suppressNextAchievementToast.current = false;
       const dayKey = focusDay(Date.now());
-      const seen = loadSeenDailyWins(dayKey);
+      const seen = seenForDay(dayKey);
       for (const win of achievementEvaluation.daily) {
         if (win.completed) seen.add(win.id);
       }
@@ -462,7 +483,7 @@ export function App({
       if (!item) continue;
       notices.push({
         key: `${item.id}-${item.unlockedAt ?? Date.now()}`,
-        achievementId: item.id,
+        achievementIds: [item.id],
         kind: item.endless ? "endless" : "achievement",
         tier: item.tier,
         icon: item.icon as IconName,
@@ -476,34 +497,105 @@ export function App({
           item.endless,
       });
     }
-    const dayKey = focusDay(Date.now());
-    const seenDaily = loadSeenDailyWins(dayKey);
-    let dailyChanged = false;
-    for (const win of achievementEvaluation.daily) {
-      if (win.completed && !seenDaily.has(win.id)) {
-        seenDaily.add(win.id);
-        dailyChanged = true;
-        notices.push({
+    const publish = (newNotices: ToastNotice[]) => {
+      if (newNotices.length === 0 || !achievementPrefs.popups) return;
+      const firstLiveNotice = notifyDuringFocus
+        ? (newNotices.find(
+            (notice) => notice.achievementIds?.[0] === FIRST_HOUR_DAILY_WIN,
+          ) ?? newNotices[0])
+        : undefined;
+      if (firstLiveNotice) {
+        setFocusedAchievementIds(firstLiveNotice.achievementIds ?? []);
+        setDialog("achievements");
+        announceAchievement(firstLiveNotice, achievementPrefs.sound);
+        if (desktopEnabled) void invoke("desktop_show_window").catch(() => {});
+        return;
+      }
+      setToastQueue((queue) => [...queue, ...newNotices]);
+    };
+    const collectDaily = (now: number, queue: ToastNotice[]) => {
+      const dayKey = focusDay(now);
+      const seen = seenForDay(dayKey);
+      const daily = evaluateAchievements(state, now).daily;
+      const liveTime = notifyDuringFocus ? todayTime(state, now) : 0;
+      const completed = daily.filter(
+        (win) =>
+          win.completed || (win.unit === "duration" && liveTime >= win.target),
+      );
+      const reachedHour = completed.some(
+        (win) => win.id === FIRST_HOUR_DAILY_WIN,
+      );
+      const bundled =
+        achievementPrefs.duringFocus && reachedHour
+          ? completed.filter(
+              (win) => isEarlyDailyFocusWin(win.id) && !seen.has(win.id),
+            )
+          : [];
+      for (const win of bundled) seen.add(win.id);
+      let changed = bundled.length > 0;
+      for (const win of completed) {
+        if (
+          seen.has(win.id) ||
+          (achievementPrefs.duringFocus && isEarlyDailyFocusWin(win.id))
+        )
+          continue;
+        seen.add(win.id);
+        changed = true;
+        const earlier = win.id === FIRST_HOUR_DAILY_WIN ? bundled : [];
+        queue.push({
           key: `${dayKey}-${win.id}`,
+          achievementIds: [win.id, ...earlier.map((item) => item.id)],
           kind: "daily",
           tier: "daily",
           icon: "flame",
-          eyebrow: "DAILY WIN",
-          title: win.title,
+          eyebrow: earlier.length ? "DAILY WINS" : "DAILY WIN",
+          title: [...earlier, win].map((item) => item.title).join(" · "),
           subtitle: win.description,
         });
       }
-    }
-    if (dailyChanged) saveSeenDailyWins(dayKey, seenDaily);
-    if (notices.length > 0 && achievementPrefs.popups) {
-      setToastQueue((queue) => [...queue, ...notices]);
-    }
+      if (changed) saveSeenDailyWins(dayKey, seen);
+    };
+    collectDaily(Date.now(), notices);
+    publish(notices);
+    if (!notifyDuringFocus) return;
+    const timer = setInterval(() => {
+      const dailyNotices: ToastNotice[] = [];
+      collectDaily(Date.now(), dailyNotices);
+      publish(dailyNotices);
+    }, 1000);
+    return () => clearInterval(timer);
   }, [
-    state.achievements,
+    state,
     achievementEvaluation,
     practice,
     achievementPrefs.popups,
+    achievementPrefs.sound,
+    achievementPrefs.duringFocus,
+    notifyDuringFocus,
   ]);
+  const displayedAchievementEvaluation =
+    dialog === "achievements" &&
+    achievementEvaluation &&
+    focus &&
+    achievementPrefs.duringFocus
+      ? (() => {
+          const now = Date.now();
+          const evaluation = evaluateAchievements(state, now);
+          const liveTime = todayTime(state, now);
+          return {
+            ...evaluation,
+            daily: evaluation.daily.map((win) =>
+              win.unit === "duration" && !win.completed
+                ? {
+                    ...win,
+                    current: liveTime,
+                    completed: liveTime >= win.target,
+                  }
+                : win,
+            ),
+          };
+        })()
+      : achievementEvaluation;
   const achievementSummary = useMemo(() => {
     if (!achievementEvaluation) return null;
     const coreUnlocked = achievementEvaluation.core.filter(
@@ -621,7 +713,6 @@ export function App({
         (item.finishedAt === undefined || tree.showFinished),
     ) ?? state.nodes.find((item) => item.id === tree?.id);
   const focusNode = state.nodes.find((item) => item.id === state.focus?.nodeId);
-  const focus = state.focus;
   const activeTreeId = tree?.id ?? "";
   const time = useMemo(
     () => totals(state, activeTreeId, Date.now()),
@@ -680,7 +771,6 @@ export function App({
       window.removeEventListener("storage", refresh);
     };
   }, [workspace]);
-  const running = focus !== null && focus.runningSince !== null;
   useEffect(() => {
     if (practice) return;
     if (!focus) {
@@ -985,7 +1075,7 @@ export function App({
                 aria-label="Achievements"
                 title={trophyTooltip}
                 onClick={() => {
-                  setFocusAchievementId(undefined);
+                  setFocusedAchievementIds([]);
                   setDialog("achievements");
                 }}
               >
@@ -1454,6 +1544,7 @@ export function App({
             busy={busy}
             error={error}
             minimized={focusMinimized}
+            persistPreferences={!practice}
             onMinimize={() => setFocusMinimized(true)}
             onExpand={() => setFocusMinimized(false)}
             onPause={() => {
@@ -2229,12 +2320,12 @@ export function App({
             />
           </Dialog>
         )}
-        {dialog === "achievements" && achievementEvaluation && (
+        {dialog === "achievements" && displayedAchievementEvaluation && (
           <AchievementsDialog
-            evaluation={achievementEvaluation}
+            evaluation={displayedAchievementEvaluation}
             prefs={achievementPrefs}
             onChangePrefs={updateAchievementPrefs}
-            focusAchievementId={focusAchievementId}
+            focusedAchievementIds={focusedAchievementIds}
             close={() => setDialog(null)}
           />
         )}
@@ -2245,8 +2336,8 @@ export function App({
             aboveDock={focus !== null && focusMinimized}
             soundEnabled={achievementPrefs.sound}
             onShift={shiftToast}
-            onInspect={(id) => {
-              setFocusAchievementId(id);
+            onInspect={(ids) => {
+              setFocusedAchievementIds(ids);
               setDialog("achievements");
             }}
           />

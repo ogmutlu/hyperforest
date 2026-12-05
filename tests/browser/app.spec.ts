@@ -1644,6 +1644,32 @@ test("desktop uses selected YAML and Markdown storage rather than browser worksp
     .toBe("yes");
 });
 
+test("the focus timer remembers whether to show seconds", async ({ page }) => {
+  await page.goto("./");
+  await focusVertex(page, "Read & wonder");
+  const focus = page.getByRole("dialog", {
+    name: "Focus session",
+    exact: true,
+  });
+  const timer = focus.getByTestId("focus-timer");
+  await expect(timer).toHaveText(/^\d+:\d{2}:\d{2}$/);
+  await focus.getByLabel("Session actions").click();
+  const option = focus.getByRole("switch", { name: "Show seconds" });
+  await expect(option).toHaveAttribute("aria-checked", "true");
+  await option.click();
+  await expect(timer).toHaveText(/^\d+:\d{2}$/);
+  await expect(focus).toHaveAttribute("data-running", "true");
+
+  await focus.getByRole("button", { name: "Minimize" }).click();
+  await expect(page.getByRole("region", { name: "Focus timer" })).toContainText(
+    /Focusing · \d+:\d{2}(?!:)/,
+  );
+  await page.reload();
+  await expect(timer).toHaveText(/^\d+:\d{2}$/);
+  await focus.getByLabel("Session actions").click();
+  await expect(option).toHaveAttribute("aria-checked", "false");
+});
+
 test("Space toggles focus without repeating or hijacking controls and note typing", async ({
   page,
 }) => {

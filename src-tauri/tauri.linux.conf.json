@@ -1,0 +1,17 @@
+{
+  "bundle": {
+    "linux": {
+      "deb": {
+        "files": {
+          "/usr/share/cinnamon/applets/hyperforest-focus@ogmutlu": "../desktop-panels/cinnamon/hyperforest-focus@ogmutlu",
+          "/usr/share/plasma/plasmoids/io.github.ogmutlu.hyperforest.focus": "../desktop-panels/plasma/io.github.ogmutlu.hyperforest.focus",
+          "/usr/share/cinnamon/desklets/hyperforest-focus-desktop@ogmutlu": "../desktop-panels/cinnamon/hyperforest-focus-desktop@ogmutlu",
+          "/usr/share/cinnamon/desklets/hyperforest-focus-desktop@ogmutlu/settings-schema.json": "../desktop-panels/cinnamon/hyperforest-focus@ogmutlu/settings-schema.json",
+          "/usr/share/cinnamon/desklets/hyperforest-focus-desktop@ogmutlu/focusView.js": "../desktop-panels/cinnamon/hyperforest-focus@ogmutlu/focusView.js",
+          "/usr/share/cinnamon/desklets/hyperforest-focus-desktop@ogmutlu/stylesheet.css": "../desktop-panels/cinnamon/hyperforest-focus@ogmutlu/stylesheet.css",
+          "/usr/share/cinnamon/desklets/hyperforest-focus-desktop@ogmutlu/hyperforest.png": "../desktop-panels/cinnamon/hyperforest-focus@ogmutlu/hyperforest.png"
+        }
+      }
+    }
+  }
+}

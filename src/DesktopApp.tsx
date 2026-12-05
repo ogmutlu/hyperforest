@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useState, useRef } from "react";
 import { connectTray } from "./tray";
-import { App } from "./App";
+import { App, Dialog } from "./App";
 import { TutorialButton } from "./TutorialContext";
 import { DesktopSaveStatus } from "./DesktopSaveStatus";
 import { chooseDesktop, loadDesktop } from "./desktop";
-import type { DesktopWorkspace } from "./desktop";
+import type { DesktopWorkspace, FocusRecoveryChoice } from "./desktop";
+import { formatTime } from "./presentation";
 import { invoke } from "@tauri-apps/api/core";
+import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { BackupSettings } from "./BackupSettings";
 
 const ZOOM_KEY = "hyperforest.interface-zoom";
@@ -22,6 +24,9 @@ function savedZoom(): number {
 
 export function DesktopApp() {
   const [workspace, setWorkspace] = useState<DesktopWorkspace | null>(null);
+  const [recovering, setRecovering] = useState(false);
+  const recovery = recovering ? workspace?.interruptedFocus : null;
+  const activeWorkspace = recovery ? null : workspace;
   const [ready, setReady] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -34,7 +39,6 @@ export function DesktopApp() {
     requestedZoom.current = next;
     zoomQueue.current = zoomQueue.current
       .then(async () => {
-        const { getCurrentWebview } = await import("@tauri-apps/api/webview");
         await getCurrentWebview().setZoom(next);
         setInterfaceZoom(next);
         localStorage.setItem(ZOOM_KEY, String(next));
@@ -77,7 +81,10 @@ export function DesktopApp() {
   }, [zoom]);
   useEffect(() => {
     void loadDesktop()
-      .then(setWorkspace)
+      .then((loaded) => {
+        setRecovering(!!loaded?.interruptedFocus);
+        setWorkspace(loaded);
+      })
       .catch((reason: unknown) => setError(String(reason)))
       .finally(() => setReady(true));
   }, []);
@@ -98,7 +105,7 @@ export function DesktopApp() {
     }
   }, [workspace]);
   useEffect(() => {
-    if (!workspace) return;
+    if (!activeWorkspace) return;
     void flush();
     const timer = setInterval(() => {
       void flush();
@@ -111,11 +118,11 @@ export function DesktopApp() {
       clearInterval(timer);
       document.removeEventListener("visibilitychange", visible);
     };
-  }, [workspace, flush]);
+  }, [activeWorkspace, flush]);
   useEffect(() => {
     let disposed = false;
     let disconnect: (() => void) | undefined;
-    void connectTray(workspace, setError)
+    void connectTray(activeWorkspace, setError)
       .then((cleanup) => {
         if (disposed) cleanup();
         else disconnect = cleanup;
@@ -125,12 +132,13 @@ export function DesktopApp() {
       disposed = true;
       disconnect?.();
     };
-  }, [workspace]);
+  }, [activeWorkspace]);
   const choose = async (): Promise<void> => {
     setBusy(true);
     try {
       const next = await chooseDesktop(workspace ?? undefined);
-      if (next) {
+      if (next && next !== workspace) {
+        setRecovering(!!next.interruptedFocus);
         setWorkspace(next);
         setError("");
       }
@@ -140,8 +148,83 @@ export function DesktopApp() {
       setBusy(false);
     }
   };
+  if (recovery && workspace) {
+    const resolve = async (choice: FocusRecoveryChoice) => {
+      setBusy(true);
+      try {
+        await workspace.recoverFocus(choice);
+        setError("");
+        setRecovering(false);
+      } catch (reason: unknown) {
+        setError(String(reason));
+      } finally {
+        setBusy(false);
+      }
+    };
+    return (
+      <Dialog
+        label="Recover interrupted focus session"
+        className="focus-recovery-dialog"
+      >
+        <h2>Recover interrupted focus session</h2>
+        <p>
+          The timer for <strong>{recovery.title}</strong> was still running when
+          Hyperforest closed.
+        </p>
+        <p>
+          {formatTime(recovery.reopenedAt - recovery.checkpointAt)}
+          {recovery.hasCheckpoint
+            ? " elapsed between the last checkpoint and reopening."
+            : " elapsed since the timer last started. This session predates recovery checkpoints."}
+          {
+            " Keeping time restores the session paused. Counting nothing discards the unsaved session."
+          }
+        </p>
+        <div className="dialog-actions">
+          <button
+            className="quiet-button"
+            disabled={busy}
+            onClick={() => void resolve("all")}
+          >
+            Count everything
+          </button>
+          <button
+            className="primary-button"
+            disabled={busy}
+            onClick={() => void resolve("checkpoint")}
+          >
+            Count to last checkpoint
+          </button>
+          <button
+            className="quiet-button danger"
+            disabled={busy}
+            onClick={() => void resolve("discard")}
+          >
+            Count nothing
+          </button>
+        </div>
+        {error && (
+          <p className="inline-error" role="alert">
+            {error}
+          </p>
+        )}
+      </Dialog>
+    );
+  }
   const zoomControls = (
-    <div className="interface-zoom" aria-label="Interface zoom">
+    <div className="interface-zoom">
+      {workspace && (
+        <button
+          className="quiet-button"
+          onClick={() => {
+            void invoke("desktop_open_widget").catch((reason: unknown) =>
+              setError(String(reason)),
+            );
+          }}
+        >
+          Focus widget
+        </button>
+      )}
       <button
         className="quiet-button"
         aria-label="Zoom interface out"

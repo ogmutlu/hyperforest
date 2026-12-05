@@ -23,7 +23,7 @@ import { connectTray } from "../src/tray";
 
 it("tray shows the vertex name, ticks each second, freezes on pause and stops on disconnect", async () => {
   vi.useFakeTimers();
-  const time = 100000;
+  const time = new Date(2026, 10, 4, 12).getTime();
   vi.setSystemTime(time);
   ipc.mockReset();
   let disconnect: (() => void) | undefined;
@@ -38,7 +38,18 @@ it("tray shows the vertex name, ticks each second, freezes on pause and stops on
     state = apply(
       state,
       { type: "create", id: "root", title: "Work" },
-      time - 5000,
+      time - 7 * 3600000,
+    );
+    state = apply(
+      state,
+      {
+        type: "addSession",
+        id: "morning",
+        nodeId: "root",
+        startedAt: time - 6 * 3600000,
+        durationMs: 5.8 * 3600000 - 4000,
+      },
+      time,
     );
     state = apply(state, { type: "start", id: "root" }, time - 4000);
     const payload = diskPayload(state, time);
@@ -66,6 +77,7 @@ it("tray shows the vertex name, ticks each second, freezes on pause and stops on
     expect(ipc).toHaveBeenLastCalledWith("desktop_tray_state", {
       focusName: "Work",
       timer: "00:00:04",
+      today: { hoursText: "5.8", color: "#00C424", text: "#0b1017" },
       running: true,
       paused: false,
     });
@@ -73,6 +85,7 @@ it("tray shows the vertex name, ticks each second, freezes on pause and stops on
     expect(ipc).toHaveBeenLastCalledWith("desktop_tray_state", {
       focusName: "Work",
       timer: "00:00:05",
+      today: { hoursText: "5.8", color: "#00C424", text: "#0b1017" },
       running: true,
       paused: false,
     });
@@ -81,6 +94,7 @@ it("tray shows the vertex name, ticks each second, freezes on pause and stops on
     expect(ipc).toHaveBeenLastCalledWith("desktop_tray_state", {
       focusName: "Work",
       timer: "00:00:05",
+      today: { hoursText: "5.8", color: "#00C424", text: "#0b1017" },
       running: false,
       paused: true,
     });

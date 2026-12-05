@@ -3284,6 +3284,10 @@ dialog.achievements-screen::backdrop {
   border-color: rgba(128, 201, 188, 0.55);
   background: rgba(128, 201, 188, 0.08);
 }
+.daily-win-pill.highlighted {
+  outline: 2px solid var(--gold);
+  outline-offset: -2px;
+}
 .daily-win-check {
   width: 28px;
   height: 28px;
@@ -3868,4 +3872,40 @@ dialog.achievements-screen::backdrop {
   .history-calendar-hours {
     font-size: 13px;
   }
+}
+
+.focus-widget {
+  display: grid;
+  gap: 8px;
+  padding: 14px;
+}
+
+.focus-widget header,
+.focus-widget-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.focus-widget header {
+  justify-content: space-between;
+}
+
+.focus-widget [role="timer"] {
+  font-size: 1.65rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.focus-widget h1 {
+  margin: 0 0 4px;
+  overflow: hidden;
+  font-size: 1.05rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.focus-widget-controls button {
+  min-height: 34px;
+  padding: 5px 9px;
+  white-space: nowrap;
 }

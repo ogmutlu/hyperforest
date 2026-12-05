@@ -8,11 +8,14 @@ export async function installDesktopMock(
     yaml: string | null;
     notes: Record<string, string>;
   } | null = null,
+  label = "main",
 ): Promise<void> {
-  await page.addInitScript((initial) => {
+  const options = { initial, label };
+  await page.addInitScript((options) => {
+    const { initial, label } = options;
     if (initial && !localStorage.getItem("test.desktop.files"))
       localStorage.setItem("test.desktop.files", JSON.stringify(initial));
-    const callbacks = new Map<number, (event: { payload: string }) => void>();
+    const callbacks = new Map<number, (event: { payload: unknown }) => void>();
     const handlers = new Map<number, { event: string; handler: number }>();
     let nextId = 1;
     Object.assign(window, {
@@ -20,25 +23,32 @@ export async function installDesktopMock(
       __TAURI_EVENT_PLUGIN_INTERNALS__: {
         unregisterListener: (_event: string, id: number) => handlers.delete(id),
       },
+      testDesktopEvent: (event: string, payload: unknown) => {
+        for (const item of handlers.values())
+          if (item.event === event) callbacks.get(item.handler)?.({ payload });
+      },
       testTrayAction: (payload: string) => {
         for (const item of handlers.values())
           if (item.event === "hyperforest-tray-action")
             callbacks.get(item.handler)?.({ payload });
       },
       __TAURI_INTERNALS__: {
-        transformCallback: (callback: (event: { payload: string }) => void) => {
+        transformCallback: (
+          callback: (event: { payload: unknown }) => void,
+        ) => {
           const id = nextId++;
           callbacks.set(id, callback);
           return id;
         },
         unregisterCallback: (id: number) => callbacks.delete(id),
         metadata: {
-          currentWebview: { label: "main" },
-          currentWindow: { label: "main" },
+          currentWebview: { label },
+          currentWindow: { label },
         },
         invoke: async (
           command: string,
           args: {
+            action?: string;
             directory?: string;
             request?: {
               yaml: string;
@@ -91,6 +101,10 @@ export async function installDesktopMock(
             return null;
           }
           if (command === "desktop_show_window") return null;
+          if (command === "desktop_widget_action") {
+            localStorage.setItem("test.widget-action", args.action!);
+            return null;
+          }
           if (command === "plugin:webview|set_webview_zoom") {
             localStorage.setItem("test.zoom", String(args.value));
             return null;
@@ -164,5 +178,5 @@ export async function installDesktopMock(
         },
       },
     });
-  }, initial);
+  }, options);
 }

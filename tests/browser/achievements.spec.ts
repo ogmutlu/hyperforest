@@ -1,4 +1,7 @@
 import "../setup";
+import { apply, syncAchievements } from "../../src/domainClient";
+import { focusDay } from "../../src/calendar";
+import { sampleWorkspace } from "../sampleWorkspace";
 import { expect, test } from "@playwright/test";
 
 test("valued habits and full-screen achievements trophy hall with Steam toasts", async ({
@@ -77,4 +80,155 @@ test("valued habits and full-screen achievements trophy hall with Steam toasts",
     .getByRole("button", { name: "Session history", exact: true })
     .click();
   await expect(page.getByTestId("history-calendar")).toBeVisible();
+});
+
+test("the focus preference announces the first three daily focus milestones together", async ({
+  page,
+}) => {
+  const noon = new Date(2026, 10, 4, 12).getTime();
+  const workspace = syncAchievements(sampleWorkspace(noon - 1000), noon, true);
+  await page.clock.install({ time: noon });
+  await page.addInitScript((workspace) => {
+    localStorage.setItem("hyperforest.tutorial.web.v1", "seen");
+    localStorage.setItem("hyperforest.workspace.v1", JSON.stringify(workspace));
+    const start = OscillatorNode.prototype.start;
+    OscillatorNode.prototype.start = function (...args) {
+      localStorage.setItem("test.achievement-sound", "played");
+      return start.apply(this, args);
+    };
+  }, workspace);
+  await page.goto("./");
+
+  const achievements = page.getByRole("dialog", {
+    name: "Achievements",
+    exact: true,
+  });
+  const button = page.getByRole("button", {
+    name: "Achievements",
+    exact: true,
+  });
+  await button.click();
+  const duringFocus = achievements.getByRole("switch", {
+    name: /During focus/,
+  });
+  await expect(duringFocus).toHaveAttribute("aria-checked", "false");
+  await duringFocus.click();
+  await page.reload();
+  await button.click();
+  await expect(duringFocus).toHaveAttribute("aria-checked", "true");
+  await achievements
+    .getByRole("button", { name: "Close achievements" })
+    .click();
+
+  await page
+    .getByRole("button", { name: "Select Read & wonder", exact: true })
+    .click();
+  await page.getByRole("button", { name: "Focus", exact: true }).click();
+  const focus = page.getByRole("dialog", {
+    name: "Focus session",
+    exact: true,
+  });
+  await expect(focus).toHaveAttribute("data-running", "true");
+  const toast = page.getByTestId("achievement-toast");
+  const sound = () =>
+    page.evaluate(() => localStorage.getItem("test.achievement-sound"));
+  for (const minutes of [15, 15]) {
+    await page.clock.fastForward(minutes * 60_000 + 1000);
+    await expect(achievements).toHaveCount(0);
+    await expect(toast).toHaveCount(0);
+    expect(await sound()).toBeNull();
+  }
+
+  await page.clock.fastForward(30 * 60_000);
+  await expect(achievements).toBeVisible();
+  for (const id of ["quarter_hour", "half_hour", "first_hour"]) {
+    const win = achievements.locator(`[data-achievement-id="daily:${id}"]`);
+    await expect(win).toHaveClass(/completed.*highlighted/);
+    await expect(win).toContainText("Completed today");
+  }
+  await expect.poll(sound).toBe("played");
+  await achievements
+    .getByRole("button", { name: "Close achievements" })
+    .click();
+  await expect(focus).toHaveAttribute("data-running", "true");
+  await page.clock.fastForward(3000);
+  await expect(achievements).toHaveCount(0);
+  await expect(toast).toHaveCount(0);
+});
+
+test("the early daily milestones wait for one hour across saved sessions", async ({
+  page,
+}) => {
+  const noon = new Date(2026, 10, 4, 12).getTime();
+  const startedAt = noon - 45 * 60_000;
+  const state = apply(
+    sampleWorkspace(startedAt - 1000),
+    {
+      type: "addSession",
+      id: "morning",
+      nodeId: "read",
+      startedAt,
+      durationMs: 30 * 60_000,
+    },
+    noon,
+  );
+  const workspace = syncAchievements(state, noon, true);
+  await page.clock.install({ time: noon });
+  await page.addInitScript(
+    ({ workspace, day }) => {
+      localStorage.setItem("hyperforest.tutorial.web.v1", "seen");
+      localStorage.setItem(
+        "hyperforest.workspace.v1",
+        JSON.stringify(workspace),
+      );
+      localStorage.setItem("hyperforest.achievements.during-focus", "true");
+      localStorage.setItem(
+        "hyperforest.achievements.daily-seen",
+        JSON.stringify({
+          day,
+          ids: ["daily:first_spark"],
+        }),
+      );
+    },
+    { workspace, day: focusDay(noon) },
+  );
+  await page.goto("./");
+
+  const achievements = page.getByRole("dialog", {
+    name: "Achievements",
+    exact: true,
+  });
+  const button = page.getByRole("button", {
+    name: "Achievements",
+    exact: true,
+  });
+  await button.click();
+  await expect(
+    achievements.getByText("30m Today", { exact: true }),
+  ).toBeVisible();
+  expect(
+    await page.evaluate(
+      () =>
+        JSON.parse(localStorage.getItem("hyperforest.achievements.daily-seen")!)
+          .ids,
+    ),
+  ).toEqual(["daily:first_spark"]);
+  await achievements
+    .getByRole("button", { name: "Close achievements" })
+    .click();
+  await page
+    .getByRole("button", { name: "Select Read & wonder", exact: true })
+    .click();
+  await page.getByRole("button", { name: "Focus", exact: true }).click();
+  await expect(
+    page.getByRole("dialog", { name: "Focus session", exact: true }),
+  ).toHaveAttribute("data-running", "true");
+
+  await page.clock.fastForward(30 * 60_000 + 1000);
+  await expect(achievements).toBeVisible();
+  for (const id of ["quarter_hour", "half_hour", "first_hour"]) {
+    await expect(
+      achievements.locator(`[data-achievement-id="daily:${id}"]`),
+    ).toHaveClass(/completed.*highlighted/);
+  }
 });

@@ -1,4 +1,9 @@
-import { noteNames, readWorkspace, workspaceFiles } from "./workspaceFiles";
+import {
+  noteNames,
+  readWorkspace,
+  readWorkspaceFiles,
+  workspaceFiles,
+} from "./workspaceFiles";
 import { invoke } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
 import { z } from "zod";
@@ -39,14 +44,27 @@ export function diskState(loaded: DiskWorkspace): State {
 }
 export function diskPayload(state: State, now: number) {
   return {
-    ...workspaceFiles(state),
+    ...workspaceFiles(
+      state,
+      state.focus?.runningSince != null
+        ? Math.max(now, state.focus.runningSince)
+        : undefined,
+    ),
     structure: structureYaml(state, now),
     simple: simpleYaml(state, now),
   };
 }
 
+export type FocusRecoveryChoice = "all" | "checkpoint" | "discard";
+
 export class DesktopWorkspace extends Workspace {
   readonly directory: string;
+  readonly interruptedFocus: {
+    title: string;
+    checkpointAt: number;
+    reopenedAt: number;
+    hasCheckpoint: boolean;
+  } | null;
   backupError: string | null = null;
   timerError: string | null = null;
   syncError: string | null = null;
@@ -55,9 +73,42 @@ export class DesktopWorkspace extends Workspace {
   private queue: Promise<void> = Promise.resolve();
   constructor(loaded: DiskWorkspace) {
     const storage = new MemoryStorage();
-    storage.setItem(STORAGE_KEY, JSON.stringify(diskState(loaded)));
+    const { state, focusCheckpointAt } = readWorkspaceFiles(
+      loaded.yaml,
+      loaded.notes,
+    );
+    storage.setItem(STORAGE_KEY, JSON.stringify(state));
     super(storage);
     this.directory = loaded.directory;
+    const focus = state.focus;
+    const runningSince = focus?.runningSince;
+    this.interruptedFocus = null;
+    if (focus && runningSince != null) {
+      const reopenedAt = Math.max(Date.now(), runningSince);
+      this.interruptedFocus = {
+        title:
+          state.nodes.find((node) => node.id === focus.nodeId)?.title ??
+          focus.title,
+        checkpointAt: Math.min(
+          reopenedAt,
+          Math.max(runningSince, focusCheckpointAt ?? runningSince),
+        ),
+        reopenedAt,
+        hasCheckpoint: focusCheckpointAt !== undefined,
+      };
+    }
+  }
+  async recoverFocus(choice: FocusRecoveryChoice): Promise<void> {
+    const interrupted = this.interruptedFocus;
+    if (!interrupted) return;
+    if (choice === "discard") {
+      await this.commit({ type: "discard" }, interrupted.reopenedAt);
+    } else {
+      await this.commit(
+        { type: "pause" },
+        choice === "all" ? interrupted.reopenedAt : interrupted.checkpointAt,
+      );
+    }
   }
   private enqueue(work: () => Promise<void>): Promise<void> {
     const pending = this.queue.then(work);
@@ -177,10 +228,11 @@ export async function chooseDesktop(
     await invoke("desktop_select", { directory }),
   );
   try {
+    if (current?.directory === loaded.directory) return current;
     const workspace = new DesktopWorkspace(loaded);
     if (loaded.yaml === null && current)
       await workspace.replace(JSON.stringify(current.getSnapshot()));
-    else await workspace.flush();
+    else if (!workspace.interruptedFocus) await workspace.flush();
     await enableAutomaticBackups(workspace);
     return workspace;
   } catch (reason: unknown) {

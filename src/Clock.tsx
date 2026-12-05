@@ -86,12 +86,19 @@ export function HabitProgress({
     </span>
   );
 }
-export function FocusTimer({ focus }: { focus: Focus }) {
+export function FocusTimer({
+  focus,
+  showSeconds,
+}: {
+  focus: Focus;
+  showSeconds: boolean;
+}) {
   const now = useNow(focus.runningSince === null ? null : 1000, focus);
   return (
     <>
       {formatTime(
         focusElapsed(focus, Math.max(now, focus.runningSince ?? now)),
+        showSeconds,
       )}
     </>
   );

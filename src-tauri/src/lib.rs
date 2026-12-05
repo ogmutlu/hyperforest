@@ -13,6 +13,8 @@ mod benchmark;
 mod desktop;
 #[cfg(desktop)]
 mod hiper;
+#[cfg(target_os = "linux")]
+mod panel;
 #[cfg(desktop)]
 mod resource;
 #[cfg(desktop)]

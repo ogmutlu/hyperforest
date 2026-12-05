@@ -13,6 +13,13 @@ export function notesFilename(state: State, node: GoalNode): string {
 }
 const diskSchema = z
   .object({
+    focusCheckpointAt: z
+      .number()
+      .int()
+      .nonnegative()
+      .safe()
+      .optional()
+      .catch(undefined),
     nodes: z.array(
       z.object({ id: z.string(), notesFile: z.string() }).passthrough(),
     ),
@@ -41,9 +48,18 @@ export function readWorkspace(
   yaml: string | null,
   notes: Record<string, string>,
 ): State {
+  return readWorkspaceFiles(yaml, notes).state;
+}
+
+export function readWorkspaceFiles(
+  yaml: string | null,
+  notes: Record<string, string>,
+): { state: State; focusCheckpointAt?: number | undefined } {
   if (yaml === null)
-    return { version: 1, trees: [], nodes: [], sessions: [], focus: null };
-  const document = diskSchema.parse(
+    return {
+      state: { version: 1, trees: [], nodes: [], sessions: [], focus: null },
+    };
+  const { focusCheckpointAt, ...document } = diskSchema.parse(
     parse(yaml, { maxAliasCount: 100 }) as unknown,
   );
   const nodes = document.nodes.map((node) => {
@@ -58,9 +74,12 @@ export function readWorkspace(
       throw new Error(`Missing Markdown file: notes/${node.notesFile}`);
     return { ...node, notes: text };
   });
-  return validateState({ ...document, nodes });
+  return { state: validateState({ ...document, nodes }), focusCheckpointAt };
 }
-export function workspaceFiles(state: State): {
+export function workspaceFiles(
+  state: State,
+  focusCheckpointAt?: number,
+): {
   yaml: string;
   notes: Record<string, string>;
 } {
@@ -71,7 +90,11 @@ export function workspaceFiles(state: State): {
     return { ...rest, notesFile: names.get(node.id)! };
   });
   return {
-    yaml: stringify({ ...state, nodes }),
+    yaml: stringify({
+      ...state,
+      nodes,
+      ...(focusCheckpointAt === undefined ? {} : { focusCheckpointAt }),
+    }),
     notes: Object.fromEntries(
       state.nodes.map((node) => [names.get(node.id)!, node.notes]),
     ),

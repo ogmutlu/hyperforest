@@ -24,7 +24,7 @@ npm ci
 rustup target add wasm32-unknown-unknown
 cargo install wasm-bindgen-cli --version 0.2.114 --locked
 npm run desktop:build -- --bundles deb
-sudo apt install ./src-tauri/target/release/bundle/deb/hyperforest_1.3.0_amd64.deb
+sudo apt install ./src-tauri/target/release/bundle/deb/hyperforest_2.1.0_amd64.deb
 ```
 
 Launch **hyperforest** from your application menu, or run
@@ -158,3 +158,76 @@ instead of quitting. Your desktop panel must support tray/AppIndicator icons.
 
 Only the current workspace YAML and Markdown format is supported. Reports are
 derived and regenerated on saves. See [DATA.md](docs/DATA.md) for their roles.
+
+## Focus widget
+
+Choose **Focus widget** in the desktop status bar or **Open focus widget** in
+the system tray. The compact window shows the current task and elapsed time.
+Use it to pause, resume, or save and finish a session while the main window is
+hidden. Closing the widget leaves the timer running.
+
+The widget uses a regular app window on Cinnamon and KDE Plasma. Use the
+desktop window menu to keep it above other windows or place it on another
+workspace.
+
+In **Achievements**, enable **During focus** to open the Trophy Hall when an
+eligible achievement notification arrives during a running timer. **Popups**
+controls whether notifications appear and **Sound** controls the chime.
+With **During focus** on, **15m Today**, **30m Today**, and **1h Today** share
+one announcement when you reach an hour of focus for the day. Focus from
+multiple sessions counts toward that hour.
+
+## Recover an interrupted timer
+
+If Hyperforest reopens with a running timer, it asks how to handle the
+interrupted session:
+
+- **Count everything** includes time through reopening the app.
+- **Count to last checkpoint** keeps time through the last successful
+  autosave. Hyperforest normally autosaves every 30 seconds.
+- **Count nothing** discards the unsaved session.
+
+Either counting choice restores the session paused. Resume it or use
+**Save & finish** to add it to history. An older running session without a
+checkpoint uses the last recorded start or resume time as the cutoff.
+
+## Native desktop and panel timers
+
+The Debian package includes **Hyperforest Focus** for Cinnamon and KDE Plasma
+6.2 or newer. Keep Hyperforest running in the tray.
+
+- **Cinnamon desktop:** Open **Desklets** from the desktop context menu, find
+  **Hyperforest Focus**, and add it.
+- **Cinnamon panel:** Open **Applets** from the panel menu, find
+  **Hyperforest Focus**, and add it.
+- **KDE Plasma:** Use **Add Widgets** and drag **Hyperforest Focus** onto the
+  desktop for the full focus card, or onto the panel for the compact timer.
+
+The desktop card shows the task, elapsed time, and session controls directly.
+Click the panel timer to access those same controls.
+
+Right-click the Plasma widget for **Show seconds** and **Show today’s focus**.
+In Cinnamon, find these switches under **Configure**. By default, the widgets
+show today’s focus and hide seconds. Today’s total includes
+the active timer and uses the history calendar’s decimal hours and color
+thresholds. In Hyperforest’s own timer, toggle **Show seconds** under
+**Session actions**.
+
+For an AppImage or a development build, install the widget for your user
+from the repository root:
+
+```sh
+# Cinnamon panel and desktop
+applet=desktop-panels/cinnamon/hyperforest-focus@ogmutlu
+desklet=desktop-panels/cinnamon/hyperforest-focus-desktop@ogmutlu
+cinnamon_data="${XDG_DATA_HOME:-$HOME/.local/share}/cinnamon"
+mkdir -p "$cinnamon_data/applets" "$cinnamon_data/desklets"
+cp -R "$applet" "$cinnamon_data/applets/"
+cp -R "$desklet" "$cinnamon_data/desklets/"
+cp "$applet/focusView.js" "$applet/hyperforest.png" "$applet/stylesheet.css" \
+  "$applet/settings-schema.json" \
+  "$cinnamon_data/desklets/hyperforest-focus-desktop@ogmutlu/"
+
+# KDE Plasma
+kpackagetool6 --type Plasma/Applet --install desktop-panels/plasma/io.github.ogmutlu.hyperforest.focus
+```
