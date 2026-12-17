@@ -3,6 +3,7 @@ mod achievements;
 mod command;
 mod document;
 mod layout;
+mod linked_children;
 mod vertex;
 
 use document::{millis, Document};
@@ -61,7 +62,8 @@ impl Domain {
     fn parse(raw: &str) -> Result<Self, String> {
         let document: Document = serde_json::from_str(raw).map_err(|error| error.to_string())?;
         let state = document.domain()?;
-        let document = document.merge(state.snapshot())?;
+        let mut document = document.merge(state.snapshot())?;
+        linked_children::migrate(&mut document);
         // Freeze resolved default colors exactly as the old version-1 schema did.
         let state = document.domain()?;
         Ok(Self { document, state })
@@ -115,6 +117,13 @@ impl Domain {
         )
         .map_err(|e| js(message(e)))
         .and_then(|value| document::safe_number(value).map_err(js))
+    }
+
+    pub fn vertex_sessions(&self, id: &str, cumulative: bool) -> Result<String, JsError> {
+        let indices =
+            d::history::vertex_sessions(self.state.snapshot(), &id.as_bytes().to_vec(), cumulative)
+                .map_err(|error| js(message(error)))?;
+        json(&indices).map_err(js)
     }
 
     /// Calendar conversion and subject matching are caller concerns. All

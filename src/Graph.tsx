@@ -1,3 +1,5 @@
+import { GRID_STEP, snapGrid } from "./graphView";
+import type { GraphView } from "./graphView";
 import { GraphVertex } from "./GraphVertex";
 import { GraphEdge } from "./GraphEdge";
 import { useFrameState } from "./useFrameState";
@@ -13,6 +15,7 @@ import {
 } from "./vertices";
 
 interface Props {
+  view: GraphView;
   editing: boolean;
   state: State;
   treeId: string;
@@ -35,6 +38,7 @@ interface Drag {
   moved: boolean;
 }
 export const Graph = memo(function Graph({
+  view,
   editing,
   state,
   treeId,
@@ -165,7 +169,8 @@ export const Graph = memo(function Graph({
       return fallback;
     }
   });
-  const [camera, setCamera, , latestCamera] = useFrameState(initialCamera);
+  const [camera, setCamera, flushCamera, latestCamera] =
+    useFrameState(initialCamera);
   const persistCamera = useCallback(
     (view: typeof initialCamera) => {
       if (!rememberView) return;
@@ -211,18 +216,28 @@ export const Graph = memo(function Graph({
     return () => media.removeEventListener("change", changed);
   }, []);
   const [dragging, setDragging] = useState(false);
-  const showFinished = state.trees.find(
-    (tree) => tree.id === treeId,
-  )?.showFinished;
-  const visibleNodes = useMemo(
-    () =>
-      state.nodes.filter(
-        (node) =>
-          node.treeId === treeId &&
-          (node.finishedAt === undefined || showFinished),
-      ),
-    [state.nodes, treeId, showFinished],
-  );
+  const showGrid = view.grid && dragging && !resizing;
+  const visibleNodes = view.nodes;
+  const toggleBranch = (id: string) => {
+    select(id);
+    view.fold(id, !view.collapsed.get(id));
+  };
+  const saveResize = (
+    id: string,
+    next: { x: number; y: number; size: { width: number; height: number } },
+  ) => {
+    if (view.sources.get(id)?.treeId !== treeId) {
+      view.place(id, { x: next.x, y: next.y, size: next.size });
+      return;
+    }
+    return run({
+      type: "resizeVertex",
+      id,
+      x: next.x,
+      y: next.y,
+      ...next.size,
+    });
+  };
   const nodes = useMemo(() => {
     if (resizing)
       return visibleNodes.map((node) =>
@@ -283,7 +298,10 @@ export const Graph = memo(function Graph({
       left = Math.min(left, node.x - Math.max(rx, 100) - 24);
       right = Math.max(right, node.x + Math.max(rx, 100) + 24);
       top = Math.min(top, node.y - ry - 24);
-      bottom = Math.max(bottom, node.y + ry + 90);
+      bottom = Math.max(
+        bottom,
+        node.y + ry + (node.title.length > 23 ? 130 : 90),
+      );
     }
     const width = viewportEnd.x - viewportStart.x;
     const height = viewportEnd.y - viewportStart.y;
@@ -299,7 +317,7 @@ export const Graph = memo(function Graph({
       if (event.button !== 0) return;
       dragged.current = false;
       event.stopPropagation();
-      if (node && (!editing || node.finishedAt !== undefined)) {
+      if (node?.finishedAt !== undefined) {
         select(node.id);
         return;
       }
@@ -315,7 +333,7 @@ export const Graph = memo(function Graph({
       };
       if (node) select(node.id);
     },
-    [editing, select, latestCamera],
+    [select, latestCamera],
   );
   const resizeDown = useCallback(
     (event: ReactPointerEvent<SVGElement>, node: GoalNode) => {
@@ -326,7 +344,7 @@ export const Graph = memo(function Graph({
       dragged.current = true;
       select(node.id);
       const point = coordinate(event.clientX, event.clientY);
-      const geometry = vertexGeometry(node, state.nodes);
+      const geometry = vertexGeometry(node, visibleNodes);
       resize.current = {
         node,
         startX: point.x,
@@ -336,27 +354,18 @@ export const Graph = memo(function Graph({
       };
       svg.current?.setPointerCapture(event.pointerId);
     },
-    [editing, select, state.nodes],
+    [editing, select, visibleNodes],
   );
-  const resizeByKeyboard = useCallback(
-    (node: GoalNode, dx: number, dy: number) => {
-      const geometry = vertexGeometry(node, state.nodes);
-      const next = resizedVertex(
-        node,
-        geometry.rx * 2 + dx,
-        geometry.ry * 2 + dy,
-        state.nodes,
-      );
-      void run({
-        type: "resizeVertex",
-        id: node.id,
-        x: next.x,
-        y: next.y,
-        ...next.size,
-      });
-    },
-    [state.nodes, run],
-  );
+  const resizeByKeyboard = (node: GoalNode, dx: number, dy: number) => {
+    const geometry = vertexGeometry(node, visibleNodes);
+    const next = resizedVertex(
+      node,
+      geometry.rx * 2 + dx,
+      geometry.ry * 2 + dy,
+      visibleNodes,
+    );
+    void saveResize(node.id, next);
+  };
   const linkDown = useCallback(
     (event: ReactPointerEvent<SVGElement>, node: GoalNode): void => {
       if (!editing || node.finishedAt !== undefined || event.button !== 0)
@@ -425,13 +434,15 @@ export const Graph = memo(function Graph({
         y: current.y + dy / latestCamera.current.scale,
       };
       const bucketId = bucketAt(node, point, visibleNodes);
-      const snapped = snapThought(
-        node,
-        point,
-        visibleNodes,
-        16 / latestCamera.current.scale,
-        bucketId ?? null,
-      );
+      const snapped = view.grid
+        ? snapGrid(point, visibleNodes, node.id)
+        : snapThought(
+            node,
+            point,
+            visibleNodes,
+            16 / latestCamera.current.scale,
+            bucketId ?? null,
+          );
       setPosition({ id: current.id, ...snapped });
     } else {
       setCamera((previous) => ({
@@ -446,14 +457,7 @@ export const Graph = memo(function Graph({
     if (resize.current) {
       resize.current = null;
       const next = flushResizing();
-      if (next)
-        await run({
-          type: "resizeVertex",
-          id: next.id,
-          x: next.x,
-          y: next.y,
-          ...next.size,
-        });
+      if (next) await saveResize(next.id, next);
       setResizing(null);
       setDragging(false);
       return;
@@ -480,25 +484,77 @@ export const Graph = memo(function Graph({
           );
         });
       setLink(null);
-      await run({ type: "connect", id: link.id, parentId: target?.id ?? null });
+      const source = view.sources.get(link.id);
+      if (source)
+        await run({
+          type: "connect",
+          id: source.id,
+          parentId: target ? view.sources.get(target.id)!.id : null,
+        });
       return;
     }
     const current = drag.current;
     drag.current = null;
-    if (current && !current.id && !current.moved) emptyClick();
+    if (current && !current.id) {
+      if (!current.moved) emptyClick();
+      else if (view.grid) {
+        // Camera translation is in viewport units, while grid spacing is in graph units.
+        const { x, y, scale } = latestCamera.current;
+        const step = GRID_STEP * scale;
+        setCamera({
+          x: Math.round(x / step) * step,
+          y: Math.round(y / step) * step,
+          scale,
+        });
+        flushCamera();
+      }
+    }
     if (current?.id && current.moved && position) {
       const node = visibleNodes.find((item) => item.id === current.id);
       const bucketId = node
         ? bucketAt(node, position, visibleNodes)
         : undefined;
-      await run({
-        type: "move",
-        ...position,
-        ...(bucketId ? { bucketId } : {}),
-      });
+      if (node && node.treeId !== treeId)
+        view.place(node.id, { x: position.x, y: position.y });
+      else
+        await run({
+          type: "move",
+          ...position,
+          ...(bucketId ? { bucketId } : {}),
+        });
     }
     setPosition(null);
     setDragging(false);
+  };
+  const renderVertex = (node: GoalNode) => {
+    const source = view.sources.get(node.id)!;
+    return (
+      <GraphVertex
+        key={node.id}
+        node={node}
+        sourceId={source.id}
+        collapsed={view.collapsed.get(node.id)}
+        toggleBranch={toggleBranch}
+        habitState={node.vertex?.kind === "habit" ? state : undefined}
+        geometry={vertexGeometry(node, nodes)}
+        dropTarget={dropBucketId === node.id}
+        treeId={treeId}
+        selected={selected === node.id}
+        isActive={state.focus?.nodeId === source.id}
+        editing={editing}
+        elapsed={time.get(source.id) ?? 0}
+        down={down}
+        linkDown={linkDown}
+        resizeDown={resizeDown}
+        resizeByKeyboard={resizeByKeyboard}
+        select={select}
+        contextMenu={contextMenu}
+        openThought={(id, keyboard) => {
+          if (keyboard || !dragged.current) openThought(id);
+        }}
+        start={start}
+      />
+    );
   };
   return (
     <div
@@ -506,7 +562,7 @@ export const Graph = memo(function Graph({
       style={
         initialHeight === undefined ? undefined : { height: initialHeight }
       }
-      className={`graph ${navigating && nodes.length > 150 ? "is-navigating" : ""} ${editing ? "editing" : "frozen"} ${dragging ? "is-dragging" : ""}`}
+      className={`graph ${navigating && nodes.length > 150 ? "is-navigating" : ""} ${dragging ? "is-dragging" : ""}`}
     >
       <div className="canvas-grain" />
       <svg
@@ -538,6 +594,22 @@ export const Graph = memo(function Graph({
       >
         <defs>
           <pattern
+            id="snap-dots"
+            patternUnits="userSpaceOnUse"
+            x={-GRID_STEP / 2}
+            y={-GRID_STEP / 2}
+            width={GRID_STEP}
+            height={GRID_STEP}
+          >
+            <circle
+              cx={GRID_STEP / 2}
+              cy={GRID_STEP / 2}
+              r={1.7}
+              fill="#dfc491"
+              opacity=".55"
+            />
+          </pattern>
+          <pattern
             id="dots"
             width="28"
             height="28"
@@ -546,36 +618,24 @@ export const Graph = memo(function Graph({
             <circle cx="1" cy="1" r=".8" fill="#5a6d7e" opacity=".2" />
           </pattern>
         </defs>
-        <rect width="1100" height="720" fill="url(#dots)" />
+        {!showGrid && <rect width="1100" height="720" fill="url(#dots)" />}
         <g
           transform={`translate(${camera.x} ${camera.y}) scale(${camera.scale})`}
         >
+          {showGrid && (
+            <rect
+              data-testid="snap-grid"
+              x={(-camera.x - 2200) / camera.scale}
+              y={(-camera.y - 1440) / camera.scale}
+              width={5500 / camera.scale}
+              height={3600 / camera.scale}
+              fill="url(#snap-dots)"
+              pointerEvents="none"
+            />
+          )}
           {nodes
             .filter((node) => node.vertex?.kind === "bucket")
-            .map((node) => (
-              <GraphVertex
-                key={node.id}
-                node={node}
-                habitState={node.vertex?.kind === "habit" ? state : undefined}
-                geometry={vertexGeometry(node, nodes)}
-                dropTarget={dropBucketId === node.id}
-                treeId={treeId}
-                selected={selected === node.id}
-                isActive={state.focus?.nodeId === node.id}
-                editing={editing}
-                elapsed={time.get(node.id) ?? 0}
-                down={down}
-                linkDown={linkDown}
-                resizeDown={resizeDown}
-                resizeByKeyboard={resizeByKeyboard}
-                select={select}
-                contextMenu={contextMenu}
-                openThought={(id, keyboard) => {
-                  if (keyboard || !dragged.current) openThought(id);
-                }}
-                start={start}
-              />
-            ))}
+            .map(renderVertex)}
           {nodes.map((node) => {
             const parent = nodesById.get(node.parentId ?? "");
             return parent ? (
@@ -604,30 +664,7 @@ export const Graph = memo(function Graph({
             })()}
           {nodes
             .filter((node) => node.vertex?.kind !== "bucket")
-            .map((node) => (
-              <GraphVertex
-                key={node.id}
-                node={node}
-                habitState={node.vertex?.kind === "habit" ? state : undefined}
-                geometry={vertexGeometry(node, nodes)}
-                dropTarget={dropBucketId === node.id}
-                treeId={treeId}
-                selected={selected === node.id}
-                isActive={state.focus?.nodeId === node.id}
-                editing={editing}
-                elapsed={time.get(node.id) ?? 0}
-                down={down}
-                linkDown={linkDown}
-                resizeDown={resizeDown}
-                resizeByKeyboard={resizeByKeyboard}
-                select={select}
-                contextMenu={contextMenu}
-                openThought={(id, keyboard) => {
-                  if (keyboard || !dragged.current) openThought(id);
-                }}
-                start={start}
-              />
-            ))}
+            .map(renderVertex)}
         </g>
       </svg>
       <div className="canvas-controls">

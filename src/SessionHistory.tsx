@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Action, State } from "./model";
-import { historyStatistics } from "./domainClient";
+import { historyStatistics, vertexSessions } from "./domainClient";
 import {
   focusDay,
   focusMonthDayBoundaries,
@@ -24,10 +24,10 @@ const PAGE_SIZE = 100;
 
 function FocusMonthCalendar({
   state,
-  subject,
+  indices,
 }: {
   state: State;
-  subject: string;
+  indices: number[];
 }) {
   const [month, setMonth] = useState(() => {
     const now = new Date();
@@ -37,9 +37,8 @@ function FocusMonthCalendar({
   const monthIndex = month.getMonth();
   const dailyMs = useMemo(() => {
     const boundaries = focusMonthDayBoundaries(year, monthIndex);
-    const indices = matchingSessionIndices(state.sessions, subject);
     return historyStatistics(state, indices, boundaries).dailyMs;
-  }, [state, subject, year, monthIndex]);
+  }, [state, indices, year, monthIndex]);
   const offset = (month.getDay() + 6) % 7;
   const todayKey = focusDay(Date.now());
 
@@ -136,12 +135,14 @@ export function SessionHistory({
   busy,
   selectedNodeId,
   run,
+  scoped = false,
   persistPreferences = true,
 }: {
   state: State;
   busy: boolean;
   selectedNodeId: string | undefined;
   run: (action: Action) => Promise<boolean>;
+  scoped?: boolean;
   persistPreferences?: boolean;
 }) {
   const [range, setRange] = useState(() =>
@@ -167,24 +168,39 @@ export function SessionHistory({
   const [page, setPage] = useState(0);
   const today = focusDay(Date.now());
   const calendarToday = localDay(Date.now());
+  const [cumulative, setCumulative] = useState(true);
+  const scope = scoped
+    ? state.nodes.find((item) => item.id === selectedNodeId)
+    : undefined;
+  const scopedIndices = useMemo(
+    () => (scope ? vertexSessions(state, scope.id, cumulative) : null),
+    [state, scope, cumulative],
+  );
+  const ledger = useMemo(
+    () => scopedIndices?.map((i) => state.sessions[i]!) ?? state.sessions,
+    [state.sessions, scopedIndices],
+  );
+  const indices = useMemo(
+    () =>
+      matchingSessionIndices(ledger, historySubject).map(
+        (i) => scopedIndices?.[i] ?? i,
+      ),
+    [ledger, historySubject, scopedIndices],
+  );
   const result = useMemo(() => {
     try {
       const boundaries = historyDays(
-        state.sessions,
+        ledger,
         historyFrom,
         historyTo,
         Date.now(),
       );
-      const stats = historyStatistics(
-        state,
-        matchingSessionIndices(state.sessions, historySubject),
-        boundaries,
-      );
+      const stats = historyStatistics(state, indices, boundaries);
       return { boundaries, stats, error: "" };
     } catch (reason: unknown) {
       return { boundaries: [], stats: null, error: String(reason) };
     }
-  }, [state, historyFrom, historyTo, historySubject]);
+  }, [state, historyFrom, historyTo, ledger, indices]);
   const { stats, boundaries } = result;
   const sessions = useMemo(
     () =>
@@ -200,7 +216,7 @@ export function SessionHistory({
   const scroll = useRef<HTMLDivElement>(null);
   useEffect(() => {
     scroll.current?.scrollTo({ top: 0 });
-  }, [currentPage, historyFrom, historyTo, historySubject]);
+  }, [currentPage, historyFrom, historyTo, indices]);
   const visible = sessions.slice(
     currentPage * PAGE_SIZE,
     (currentPage + 1) * PAGE_SIZE,
@@ -216,7 +232,38 @@ export function SessionHistory({
       <header className="history-heading">
         <div>
           <h2>Session history</h2>
-          <p>Saved sessions across all hypertrees</p>
+          <p>
+            {scope
+              ? `Saved sessions for ${scope.title}`
+              : "Saved sessions across all hypertrees"}
+          </p>
+          {scope && (
+            <div
+              className="history-controls"
+              role="group"
+              aria-label="Vertex history"
+            >
+              {["Direct", "Cumulative"].map((label) => (
+                <button
+                  key={label}
+                  className="quiet-button"
+                  aria-pressed={cumulative === (label === "Cumulative")}
+                  onClick={() => {
+                    setCumulative(label === "Cumulative");
+                    setDeletingSession(null);
+                    setPage(0);
+                  }}
+                >
+                  {label}
+                </button>
+              ))}
+              <small>
+                {cumulative
+                  ? "Includes descendants and linked trees"
+                  : "Only this vertex"}
+              </small>
+            </div>
+          )}
         </div>
         <div className="history-controls">
           <button
@@ -285,7 +332,7 @@ export function SessionHistory({
             />
           </label>
           <datalist id="history-subjects">
-            {[...new Set(state.sessions.map((session) => session.group))].map(
+            {[...new Set(ledger.map((session) => session.group))].map(
               (group) => (
                 <option key={group} value={group} />
               ),
@@ -462,10 +509,10 @@ export function SessionHistory({
             </div>
           </form>
         )}
-        <FocusMonthCalendar state={state} subject={historySubject} />
+        <FocusMonthCalendar state={state} indices={indices} />
 
         <p className="history-count" role="status">
-          {sessions.length} of {state.sessions.length} sessions
+          {sessions.length} of {ledger.length} sessions
         </p>
         <div className="history-list" tabIndex={0} aria-label="Saved sessions">
           {visible.length ? (
@@ -474,6 +521,7 @@ export function SessionHistory({
                 <tr>
                   <th>Date</th>
                   <th>Start</th>
+                  <th>End</th>
                   <th>Subject</th>
                   <th>Hypertree</th>
                   <th className="history-duration">Focus in range</th>
@@ -498,6 +546,19 @@ export function SessionHistory({
                           hour: "2-digit",
                           minute: "2-digit",
                         })}
+                      </td>
+                      <td>
+                        <time
+                          dateTime={new Date(session.endedAt).toISOString()}
+                        >
+                          {new Date(session.endedAt).toLocaleString([], {
+                            ...(localDay(session.endedAt) !==
+                            localDay(session.startedAt)
+                              ? { dateStyle: "short" }
+                              : {}),
+                            timeStyle: "short",
+                          })}
+                        </time>
                       </td>
                       <td className="history-subject">{session.title}</td>
                       <td>{session.group}</td>

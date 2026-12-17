@@ -7,6 +7,9 @@ import { DeadlineTimer, HabitProgress } from "./Clock";
 import { thoughtLines, thoughtPreview } from "./vertices";
 
 interface Props {
+  sourceId: string;
+  collapsed: boolean | undefined;
+  toggleBranch: (id: string) => void;
   node: GoalNode;
   habitState?: State | undefined;
   geometry: { rx: number; ry: number };
@@ -27,6 +30,9 @@ interface Props {
 }
 export const GraphVertex = memo(function GraphVertex({
   node,
+  sourceId,
+  collapsed,
+  toggleBranch,
   habitState,
   geometry,
   dropTarget,
@@ -54,19 +60,30 @@ export const GraphVertex = memo(function GraphVertex({
         thoughtPreview(node),
         node.size ? Math.max(8, Math.floor((rx * 2 - 40) / 8.5)) : 26,
       )
-    : [];
-  const lineCount = Math.max(1, Math.floor((radius * 2 - 24) / 22));
+    : thoughtLines(node.title, 23);
+  const lineCount = thought
+    ? Math.max(1, Math.floor((radius * 2 - 24) / 22))
+    : 3;
   const lines = wrapped.slice(0, lineCount);
   if (wrapped.length > lineCount)
-    lines[lineCount - 1] = `${lines[lineCount - 1]!.slice(0, -1)}…`;
+    lines[lineCount - 1] =
+      `${[...lines[lineCount - 1]!].slice(0, -1).join("")}…`;
   const bucket = kind === "bucket";
   const rectangular = thought || bucket;
+  const labelOffset = (lines.length - 1) * 20;
+  const progress =
+    node.vertex?.kind === "reading"
+      ? (node.vertex.progressPercent ?? 0)
+      : node.estimateMinutes > 0 && !rectangular
+        ? Math.min(100, elapsed / (node.estimateMinutes * 600))
+        : undefined;
   return (
     <g
       transform={`translate(${node.x} ${node.y})`}
       className={`goal ${dropTarget ? "bucket-drop-target" : ""} ${node.id === treeId ? "root-goal" : ""} ${selected ? "selected" : ""} ${isActive ? "active" : ""} ${node.finishedAt !== undefined ? "finished-ghost" : ""}`}
       data-testid={`node-${node.id}`}
       data-vertex-kind={kind}
+      data-source-id={sourceId}
       onContextMenu={(event) => {
         event.preventDefault();
         event.stopPropagation();
@@ -114,7 +131,7 @@ export const GraphVertex = memo(function GraphVertex({
           }
         }}
       >
-        {node.id === treeId && (
+        {node.id === treeId && progress === undefined && (
           <circle
             className="node-detail"
             r={radius + 5}
@@ -242,6 +259,30 @@ export const GraphVertex = memo(function GraphVertex({
             strokeWidth=".7"
           />
         )}
+        {progress !== undefined && (
+          <g
+            className="vertex-progress"
+            role="img"
+            aria-label={`${Math.round(progress)}% of ${kind === "reading" ? "book read" : "estimated time"}`}
+          >
+            <circle
+              r={radius + 4}
+              fill="none"
+              stroke={color}
+              opacity=".2"
+              strokeWidth="3"
+            />
+            <circle
+              r={radius + 4}
+              fill="none"
+              stroke={color}
+              strokeWidth="3"
+              transform="rotate(-90)"
+              pathLength="100"
+              strokeDasharray={`${progress} 100`}
+            />
+          </g>
+        )}
         {!rectangular && kind !== "vanilla" && (
           <g
             transform="translate(-9 -9)"
@@ -292,18 +333,22 @@ export const GraphVertex = memo(function GraphVertex({
           className="node-title"
           fill="#ffffff"
         >
-          {thought
-            ? lines.map((line, index) => (
-                <tspan key={index} x="0" dy={index === 0 ? ".35em" : "22"}>
-                  {line}
-                </tspan>
-              ))
-            : node.title.length > 23
-              ? `${node.title.slice(0, 22)}…`
-              : node.title}
+          {lines.map((line, index) => (
+            <tspan
+              key={index}
+              x="0"
+              dy={index === 0 ? (thought ? ".35em" : 0) : thought ? "22" : "20"}
+            >
+              {line}
+            </tspan>
+          ))}
         </text>
         {!rectangular && (
-          <text y={radius + 40} textAnchor="middle" className="node-time">
+          <text
+            y={radius + labelOffset + 40}
+            textAnchor="middle"
+            className="node-time"
+          >
             {shortTime(elapsed)}
             {node.estimateMinutes
               ? ` / ${shortTime(node.estimateMinutes * 60000)}`
@@ -311,20 +356,60 @@ export const GraphVertex = memo(function GraphVertex({
           </text>
         )}
         {node.vertex?.kind === "deadline" && (
-          <text y={radius + 60} textAnchor="middle" className="node-deadline">
+          <text
+            y={radius + labelOffset + 60}
+            textAnchor="middle"
+            className="node-deadline"
+          >
             <DeadlineTimer deadlineAt={node.vertex.deadlineAt} />
           </text>
         )}
         {node.vertex?.kind === "habit" && (
-          <text y={radius + 60} textAnchor="middle" className="node-habit">
+          <text
+            y={radius + labelOffset + 60}
+            textAnchor="middle"
+            className="node-habit"
+          >
             <HabitProgress
               vertex={node.vertex}
               {...(habitState ? { state: habitState } : {})}
-              nodeId={node.id}
+              nodeId={sourceId}
             />
           </text>
         )}
       </g>
+      {collapsed !== undefined && (
+        <g
+          role="button"
+          tabIndex={0}
+          aria-expanded={!collapsed}
+          aria-label={`${collapsed ? "Expand" : "Collapse"} ${node.title}`}
+          className="branch-toggle"
+          transform={`translate(${rx + 17} ${rectangular ? -radius + 34 : 6})`}
+          onPointerDown={(event) => event.stopPropagation()}
+          onClick={(event) => {
+            event.stopPropagation();
+            toggleBranch(node.id);
+          }}
+          onKeyDown={(event) => {
+            if (event.key === "Enter" || event.key === " ") {
+              event.preventDefault();
+              event.stopPropagation();
+              toggleBranch(node.id);
+            }
+          }}
+        >
+          <circle r="11" fill="#101820" stroke={color} />
+          <path
+            d={collapsed ? "M-2 -4L2 0L-2 4" : "M-4 -2L0 2L4 -2"}
+            fill="none"
+            stroke={color}
+            strokeWidth="2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </g>
+      )}
       {rectangular && editing && node.finishedAt === undefined && (
         <g
           role="button"

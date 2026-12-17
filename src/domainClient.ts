@@ -47,6 +47,13 @@ export function apply(state: State, action: Action, now: number): State {
 export function nodePath(state: State, id: string): string {
   return domain(state).path(id);
 }
+export function vertexSessions(
+  state: State,
+  id: string,
+  cumulative: boolean,
+): number[] {
+  return JSON.parse(domain(state).vertex_sessions(id, cumulative)) as number[];
+}
 export function subtreeIds(state: State, id: string): Set<string> {
   return new Set(JSON.parse(domain(state).subtree(id)) as string[]);
 }
@@ -85,20 +92,22 @@ function values(state: State, now: number, from: number): number[] {
 }
 function treeTotals(
   state: State,
-  treeId: string,
+  treeId: string | null,
   now: number,
   from: number,
 ): Map<string, number> {
   const totals = values(state, now, from);
   return new Map(
     state.nodes.flatMap((node, index) =>
-      node.treeId === treeId ? [[node.id, totals[index] ?? 0] as const] : [],
+      treeId === null || node.treeId === treeId
+        ? [[node.id, totals[index] ?? 0] as const]
+        : [],
     ),
   );
 }
 export function totals(
   state: State,
-  treeId: string,
+  treeId: string | null,
   now: number,
 ): Map<string, number> {
   return treeTotals(state, treeId, now, -1);

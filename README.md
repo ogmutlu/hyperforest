@@ -17,7 +17,7 @@ candidate theorems.
 ## Start
 
 Linux x86-64 desktop packages are available from [GitHub Releases](https://github.com/ogmutlu/hyperforest/releases).
-Download the `.deb` and install it with `sudo apt install ./hyperforest_2.1.0_amd64.deb`.
+Download the `.deb` and install it with `sudo apt install ./hyperforest_2.5.0_amd64.deb`.
 
 Requires Node 24+, npm, Rust/Cargo, and these one-time tools:
 
@@ -56,6 +56,11 @@ and ask only for their text or name. Choose a vanilla goal, a deadline with a li
 countdown, a thought, a reading with an optional file path or website, or a habit
 with a repetition target per day, week, or month.
 
+Right-click a vertex and choose **Rename** in either graph mode. Graph labels
+wrap over up to three lines. A reading vertex shows its percentage as a ring.
+For other circular vertices, use **Edit graph → Notes → Time estimate (minutes)**
+to set a focus target. The ring fills up to 100%. Clear the estimate to remove it.
+
 Thought headings use the first few words. Longer text is previewed inside the
 rounded card with three dots; single-click to select it, or double-click to open
 the full editable text. Reading progress
@@ -90,8 +95,8 @@ summary toast) and announced with bottom-right popups and tiered synthesized chi
 
 Creation turns on Edit graph and places only the new vertex; existing positions
 stay unchanged. Use **Fit graph** to see vertices beyond the current view, or
-**Arrange vertices** in edit mode to request a new layout. Enable **Edit graph**
-to drag vertices and reconnect edge handles. Drag the graph’s bottom-right corner to resize its height;
+**Arrange vertices** in edit mode to request a new layout. Drag active vertices in either
+mode. Enable **Edit graph** to resize cards and reconnect edge handles. Drag the graph’s bottom-right corner to resize its height;
 the chosen height is remembered on this device across hypertrees and restarts.
 Switching hypertrees restores the last pan and zoom of that tab,
 without moving any saved vertices.
@@ -109,7 +114,7 @@ the responsive default.
 
 Use the **Hide vertex panel** toggle to collapse the inspector; its state is
 remembered on this device. Right-click a vertex (or press Shift+F10 while it is
-focused) for Notes, Details, bucket contents, and the relevant editing actions.
+focused) for **Session history**, Notes, Details, bucket contents, and editing actions.
 If a context-menu action opens a closed panel, clicking empty graph space closes
 it again. A panel that was already open stays open.
 
@@ -118,8 +123,22 @@ labels appear on hover or keyboard focus. **Change habit history** edits counts
 by date, with recorded days paginated in groups of 14. Setting a day's count to
 zero removes its repetitions; other days and their timestamps are preserved.
 
-The graph remembers each tab's pan and zoom on this device across reloads and
-tree switches. Tutorial practice keeps its own temporary view.
+Use the arrow beside a parent to collapse or expand its descendants. Linked
+hypertrees start collapsed. Expand a link to work on the original children.
+Adding, editing, finishing or deleting a child changes it everywhere. Removing
+the link itself leaves the source tree intact. Each occurrence has its own
+positions and collapse settings.
+
+When an older workspace opens, local branches under a link move into the
+source hypertree with their notes and saved sessions. Same-name siblings get
+numbered suffixes. A branch that cannot move safely stays local with a warning
+on the link. Moving a branch releases any bucket membership across trees.
+
+Enable **Options → Snap to grid** for the current hypertree to show a dotted
+grid while dragging. Vertices snap to the nearest free grid point. After a pan,
+the view snaps to the grid at the current zoom without moving any vertices.
+Grid settings, collapse states, linked layouts, pan and zoom are saved on this
+device. Tutorial practice keeps its own temporary view.
 
 **Options (gear) → pedantic** requires
 connected graphs and connected color classes, excluding standalone thoughts and
@@ -137,7 +156,10 @@ session history.
 
 **Today**, beside the Hyperforest name, shows focus across the whole workspace
 in hours and minutes. The history icon to its right opens session history. The selected goal's
-total appears beneath its name. On desktop, a narrow status bar holds
+total appears beneath its name. Click it for saved sessions with start and end
+times. **Direct** shows work on the vertex itself. **Cumulative** also includes
+descendants and linked trees. Each saved session is listed once.
+On desktop, a narrow status bar holds
 **Autosaved** and interface zoom. Hover or focus **Autosaved** for the directory
 and last save time; click for storage controls. Editing
 controls for arranging, coloring, finishing, and deleting goals appear in

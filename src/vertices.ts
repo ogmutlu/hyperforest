@@ -72,7 +72,7 @@ export function thoughtPreview(node: GoalNode): string {
     : text;
 }
 
-/** Thought text wraps inside a softly rounded card. */
+/** Wrap labels and thought previews on word boundaries, counting Unicode code points. */
 export function thoughtLines(title: string, columns = 26): string[] {
   const lines: string[] = [];
   for (const word of title.split(/\s+/)) {
@@ -83,7 +83,7 @@ export function thoughtLines(title: string, columns = 26): string[] {
     }, []);
     for (const chunk of chunks) {
       const last = lines.at(-1);
-      if (last && [...last, ...chunk].length < columns + 1)
+      if (last && [...last, ...chunk].length < columns)
         lines[lines.length - 1] = `${last} ${chunk}`;
       else lines.push(chunk);
     }

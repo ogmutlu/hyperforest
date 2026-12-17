@@ -84,7 +84,7 @@ pub fn apply(state: &mut Snapshot, command: Command, now: u64) -> Result<(), Err
             let mut multiple_colors = false;
             if let Some(parent_id) = &parent_id {
                 let parent = &state.nodes[active_node(state, parent_id)?];
-                if parent.tree_id != tree_id {
+                if parent.tree_id != tree_id || parent.linked_tree_id.is_some() {
                     return Err(Error::CrossTreeConnection);
                 }
                 if parent.id == tree_id {
@@ -238,7 +238,7 @@ pub fn apply(state: &mut Snapshot, command: Command, now: u64) -> Result<(), Err
             }
             if let Some(parent_id) = &parent_id {
                 let parent = &state.nodes[active_node(state, parent_id)?];
-                if parent.tree_id != node.tree_id {
+                if parent.tree_id != node.tree_id || parent.linked_tree_id.is_some() {
                     return Err(Error::CrossTreeConnection);
                 }
                 if contains_id(&subtree_ids(state, &id), parent_id) {

@@ -63,6 +63,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { host } from "./host";
 import { openDesktopArchive, saveArchive } from "./archiveTransfer";
 import { exportArchive, archiveBackup } from "./export";
+import { useGraphView } from "./graphView";
 import { Graph } from "./Graph";
 import { Icon } from "./icons";
 import type { IconName } from "./icons";
@@ -135,23 +136,21 @@ export function Dialog({
 }
 function NodeName({
   node,
+  renaming,
+  setRenaming,
   editing,
   busy,
   run,
   openThought,
 }: {
   node: GoalNode;
+  renaming: boolean;
+  setRenaming: (active: boolean) => void;
   editing: boolean;
   busy: boolean;
   run: (action: Action) => Promise<boolean>;
   openThought: () => void;
 }) {
-  const [renaming, setRenaming] = useState(false);
-  const [name, setName] = useState(node.title);
-  const original = useRef(node);
-  useEffect(() => {
-    if (!editing) setRenaming(false);
-  }, [editing]);
   if (!renaming)
     return (
       <h2 className="node-heading">
@@ -173,8 +172,6 @@ function NodeName({
               openThought();
               return;
             }
-            original.current = node;
-            setName(node.title);
             setRenaming(true);
           }}
         >
@@ -189,6 +186,28 @@ function NodeName({
         </button>
       </h2>
     );
+  return (
+    <RenameForm
+      node={node}
+      run={run}
+      busy={busy}
+      close={() => setRenaming(false)}
+    />
+  );
+}
+function RenameForm({
+  node,
+  run,
+  busy,
+  close,
+}: {
+  node: GoalNode;
+  run: (action: Action) => Promise<boolean>;
+  busy: boolean;
+  close: () => void;
+}) {
+  const [name, setName] = useState(node.title);
+  const original = useRef(node);
   return (
     <form
       className="inline-rename"
@@ -207,7 +226,7 @@ function NodeName({
             estimateMinutes: snapshot.estimateMinutes,
           },
         }).then((success) => {
-          if (success) setRenaming(false);
+          if (success) close();
         });
       }}
     >
@@ -222,7 +241,7 @@ function NodeName({
         onKeyDown={(event) => {
           if (event.key === "Escape") {
             event.preventDefault();
-            setRenaming(false);
+            close();
           }
         }}
       />
@@ -238,7 +257,7 @@ function NodeName({
         type="button"
         className="icon-button"
         aria-label="Cancel rename"
-        onClick={() => setRenaming(false)}
+        onClick={close}
       >
         <Icon name="close" />
       </button>
@@ -264,6 +283,9 @@ function EditDialog({
   const original = useRef(node);
   const [title, setTitle] = useState(node.title);
   const [notes, setNotes] = useState(node.notes);
+  const [estimate, setEstimate] = useState(
+    node.estimateMinutes ? String(node.estimateMinutes) : "",
+  );
   const tree = state.trees.find((item) => item.id === node.treeId);
   const save = (): Promise<boolean> =>
     run({
@@ -275,7 +297,7 @@ function EditDialog({
         estimateMinutes: original.current.estimateMinutes,
       },
       title,
-      estimateMinutes: original.current.estimateMinutes,
+      estimateMinutes: Number(estimate),
       notes,
     });
   const submit = async (event: FormEvent): Promise<void> => {
@@ -307,6 +329,23 @@ function EditDialog({
             required
           />
         </label>
+        {editing &&
+          node.finishedAt === undefined &&
+          !["thought", "bucket", "reading"].includes(
+            node.vertex?.kind ?? "vanilla",
+          ) && (
+            <label>
+              Time estimate (minutes)
+              <input
+                type="number"
+                min="0"
+                step="any"
+                value={estimate}
+                placeholder="No estimate"
+                onChange={(event) => setEstimate(event.target.value)}
+              />
+            </label>
+          )}
         <label>
           Markdown notes
           <textarea
@@ -386,6 +425,7 @@ export function App({
     | "tabs"
     | "options"
     | "history"
+    | "vertexHistory"
     | "achievements"
     | "habitHistory"
     | "clear"
@@ -639,6 +679,8 @@ export function App({
       return true;
     }
   });
+  const [renaming, setRenaming] = useState(false);
+  useEffect(() => setRenaming(false), [selected, editing, treeId]);
   const [contextInspector, setContextInspector] = useState(false);
   const [inspectorView, setInspectorView] = useState<"details" | "notes">(
     "details",
@@ -705,33 +747,29 @@ export function App({
   const [customColor, setCustomColor] = useState("#dfc491");
   const importInput = useRef<HTMLInputElement>(null);
   const tree = state.trees.find((item) => item.id === treeId) ?? state.trees[0];
-  const node =
-    state.nodes.find(
-      (item) =>
-        item.id === selected &&
-        item.treeId === tree?.id &&
-        (item.finishedAt === undefined || tree.showFinished),
-    ) ?? state.nodes.find((item) => item.id === tree?.id);
+  const view = useGraphView(state, tree, !practice);
+  const selectedKey =
+    selected && view.sources.has(selected) ? selected : (tree?.id ?? "");
+  const node = view.sources.get(selectedKey);
+  const displayNode = view.nodes.find((item) => item.id === selectedKey);
   const focusNode = state.nodes.find((item) => item.id === state.focus?.nodeId);
-  const activeTreeId = tree?.id ?? "";
-  const time = useMemo(
-    () => totals(state, activeTreeId, Date.now()),
-    [state, activeTreeId],
-  );
-  const children = state.nodes.filter(
-    (item) =>
-      item.parentId === node?.id &&
-      (item.finishedAt === undefined || tree?.showFinished),
-  );
+  const time = useMemo(() => totals(state, null, Date.now()), [state]);
   const bucketSelected = node?.vertex?.kind === "bucket";
-  const listedVertices = bucketSelected
-    ? state.nodes.filter(
-        (item) =>
-          item.bucketId === node.id &&
-          item.treeId === node.treeId &&
-          (item.finishedAt === undefined || tree?.showFinished),
-      )
-    : children;
+  const listedVertices = view.nodes.filter((item) =>
+    bucketSelected
+      ? item.bucketId === selectedKey
+      : item.parentId === selectedKey,
+  );
+  const parentSource = view.sources.get(newParentId);
+  const destinationId =
+    parentSource?.linkedTreeId ?? parentSource?.treeId ?? tree?.id;
+  const destination = state.trees.find((item) => item.id === destinationId);
+  const sharedTree =
+    node && node.treeId !== tree?.id
+      ? state.trees.find((item) => item.id === node.treeId)
+      : undefined;
+  const legacyChildren =
+    node?.linkedTreeId && state.nodes.some((item) => item.parentId === node.id);
   const color = node ? nodeColor(node) : "#dfc491";
   const colors = node ? assignedNodeColors(node) : [color];
   const run = useCallback(
@@ -785,19 +823,15 @@ export function App({
     const timer = setInterval(updateTitle, 1000);
     return () => clearInterval(timer);
   }, [running, focus, practice]);
-  const start = useCallback(
-    async (id: string): Promise<void> => {
-      if (await run({ type: "start", id })) {
-        setSelected(id);
-        setFocusMinimized(false);
-      }
-    },
-    [run],
-  );
+  const start = async (key: string): Promise<void> => {
+    const source = view.sources.get(key);
+    if (source && (await run({ type: "start", id: source.id }))) {
+      setSelected(key);
+      setFocusMinimized(false);
+    }
+  };
   const contextNode = contextMenu
-    ? state.nodes.find(
-        (item) => item.id === contextMenu.id && item.treeId === tree?.id,
-      )
+    ? view.sources.get(contextMenu.id)
     : undefined;
   const contextItems: VertexMenuItem[] = contextNode
     ? [
@@ -808,6 +842,17 @@ export function App({
           action: "details",
         },
         { label: "Notes", icon: "notes", action: "notes" },
+        { label: "Session history", icon: "history", action: "vertexHistory" },
+        ...(contextNode.vertex?.kind !== "thought"
+          ? [
+              {
+                label: "Rename",
+                icon: "pencil" as const,
+                action: "rename",
+                disabled: busy || contextNode.finishedAt !== undefined,
+              },
+            ]
+          : []),
         ...(contextNode.vertex?.kind === "thought"
           ? [
               {
@@ -886,11 +931,16 @@ export function App({
       ]
     : [];
   const chooseContextAction = (action: string) => {
-    if (!contextNode) return;
+    if (!contextNode || !contextMenu) return;
     setContextMenu(null);
-    setSelected(contextNode.id);
+    setSelected(contextMenu.id);
     switch (action) {
+      case "vertexHistory":
+        setDialog("vertexHistory");
+        break;
+      case "rename":
       case "details":
+        setRenaming(action === "rename");
         setContextInspector((transient) => transient || !inspectorOpen);
         setInspectorView("details");
         setInspectorOpen(true);
@@ -905,7 +955,7 @@ export function App({
         setDialog("vertex");
         break;
       case "focus":
-        void start(contextNode.id);
+        void start(contextMenu.id);
         break;
       case "color":
         setCustomColor(nodeColor(contextNode));
@@ -949,14 +999,23 @@ export function App({
       const vertex = thought
         ? { kind: "thought" as const, text: newName.trim() }
         : newVertex;
+      if (
+        newParentId &&
+        !parentSource &&
+        !thought &&
+        newVertex.kind !== "bucket"
+      ) {
+        setError("Choose an available parent vertex.");
+        return;
+      }
       const action: Action =
         thought || newVertex.kind === "bucket"
           ? { type: "isolate", id, treeId: tree.id, title, vertex }
-          : newParentId
+          : parentSource
             ? {
                 type: "add",
                 id,
-                parentId: newParentId,
+                parentId: parentSource.id,
                 title,
                 vertex,
                 ...(linkedTreeId ? { linkedTreeId } : {}),
@@ -970,7 +1029,12 @@ export function App({
                 ...(linkedTreeId ? { linkedTreeId } : {}),
               };
       if (await run(action)) {
-        setSelected(thought ? node.id : newParentId || node.id);
+        if (
+          action.type === "add" &&
+          (parentSource?.linkedTreeId || view.collapsed.get(newParentId))
+        )
+          view.fold(newParentId, false);
+        setSelected(action.type === "add" ? newParentId : selectedKey);
         setEditing(true);
         setDialog(null);
       }
@@ -1233,7 +1297,20 @@ export function App({
             >
               <div className="inspector-summary">
                 <div className="selection-details">
+                  {sharedTree && (
+                    <small className="time-label">
+                      Shared from {sharedTree.title}
+                    </small>
+                  )}
+                  {legacyChildren && (
+                    <small role="alert">
+                      Some older children could not sync. Check the source tree,
+                      link cycles, session dates and pedantic colors.
+                    </small>
+                  )}
                   <NodeName
+                    renaming={renaming}
+                    setRenaming={setRenaming}
                     key={node.id}
                     node={node}
                     editing={editing && node.finishedAt === undefined}
@@ -1247,14 +1324,24 @@ export function App({
                       setDialog("vertex");
                     }}
                   />
-                  <div className="time-stat">
+                  <button
+                    className="time-stat"
+                    title="View session history"
+                    aria-haspopup="dialog"
+                    aria-label={`View focus history for ${node.title}`}
+                    onClick={() => setDialog("vertexHistory")}
+                  >
                     <span>{shortTime(time.get(node.id) ?? 0)}</span>
-                    <span className="time-label">
+                    <span>
                       Total focused
-                      {node.estimateMinutes > 0 &&
-                        ` · estimated ${shortTime(node.estimateMinutes * 60000)}`}
+                      {node.estimateMinutes > 0 && (
+                        <small>
+                          Estimated {shortTime(node.estimateMinutes * 60000)}
+                        </small>
+                      )}
                     </span>
-                  </div>
+                    <Icon name="history" size={16} />
+                  </button>
                 </div>
                 <div className="selection-actions">
                   <button
@@ -1269,7 +1356,7 @@ export function App({
                     className="primary-button start-button"
                     disabled={busy || node.finishedAt !== undefined}
                     onClick={() => {
-                      void start(node.id);
+                      void start(selectedKey);
                     }}
                   >
                     <Icon name="play" size={16} /> Focus
@@ -1329,7 +1416,11 @@ export function App({
                         Contents ({listedVertices.length})
                       </span>
                     )}
-                    {listedVertices.length ? (
+                    {view.collapsed.get(selectedKey) && !bucketSelected ? (
+                      <button onClick={() => view.fold(selectedKey, false)}>
+                        Show children
+                      </button>
+                    ) : listedVertices.length ? (
                       listedVertices.map((child) => (
                         <button
                           key={child.id}
@@ -1341,7 +1432,11 @@ export function App({
                           />
                           <span>{child.title}</span>
                           {!bucketSelected && (
-                            <small>{shortTime(time.get(child.id) ?? 0)}</small>
+                            <small>
+                              {shortTime(
+                                time.get(view.sources.get(child.id)!.id) ?? 0,
+                              )}
+                            </small>
                           )}
                         </button>
                       ))
@@ -1380,7 +1475,8 @@ export function App({
                 editing={editing}
                 state={state}
                 treeId={tree.id}
-                selected={node.id}
+                view={view}
+                selected={selectedKey}
                 time={time}
                 select={setSelected}
                 contextMenu={openContextMenu}
@@ -1391,7 +1487,7 @@ export function App({
                   }
                 }}
                 openThought={(id) => {
-                  const thought = state.nodes.find((item) => item.id === id);
+                  const thought = view.sources.get(id);
                   if (!thought) return;
                   setSelected(id);
                   setVertexSettings({
@@ -1499,7 +1595,7 @@ export function App({
                         setLinkedTreeId("");
                         setNewVertex(defaultVertex(kind));
                         setNewParentId(
-                          node.finishedAt === undefined ? node.id : tree.id,
+                          node.finishedAt === undefined ? selectedKey : tree.id,
                         );
                         setError("");
                         setDialog("child");
@@ -1600,6 +1696,18 @@ export function App({
               </select>
             </label>
             <div className="graph-options-controls">
+              <button
+                className="quiet-button pedantic-toggle"
+                role="switch"
+                aria-label="Snap to grid"
+                aria-checked={view.grid}
+                onClick={view.toggleGrid}
+              >
+                <span className="toggle-track" aria-hidden="true">
+                  <i />
+                </span>
+                Snap to grid
+              </button>
               <div className="option-info-control">
                 <button
                   className="quiet-button pedantic-toggle"
@@ -1810,23 +1918,28 @@ export function App({
                         aria-label="Parent vertex"
                         value={newParentId}
                         disabled={busy}
-                        onChange={(event) => setNewParentId(event.target.value)}
+                        onChange={(event) => {
+                          setNewParentId(event.target.value);
+                          setLinkedTreeId("");
+                        }}
                       >
                         <option value="" disabled={tree?.pedantic}>
                           No parent (isolated)
                         </option>
-                        {state.nodes
-                          .filter(
-                            (item) =>
-                              item.treeId === tree?.id &&
-                              item.finishedAt === undefined,
-                          )
+                        {view.nodes
+                          .filter((item) => item.finishedAt === undefined)
                           .map((item) => (
                             <option key={item.id} value={item.id}>
+                              {item.treeId !== tree?.id
+                                ? `${state.trees.find((t) => t.id === item.treeId)?.title} / `
+                                : ""}
                               {item.title}
                             </option>
                           ))}
                       </select>
+                      {destination && destination.id !== tree?.id && (
+                        <p>This child will be shared in {destination.title}.</p>
+                      )}
                     </label>
                     <label>
                       Link another hypertree
@@ -1851,8 +1964,10 @@ export function App({
                         <option value="">No hypertree link</option>
                         <optgroup label="Link another hypertree">
                           {state.trees
-                            .filter((tree) =>
-                              canLinkTree(state, node.treeId, tree.id),
+                            .filter(
+                              (tree) =>
+                                destination &&
+                                canLinkTree(state, destination.id, tree.id),
                             )
                             .map((tree) => (
                               <option key={tree.id} value={tree.id}>
@@ -1863,9 +1978,9 @@ export function App({
                       </select>
                       {linkedTreeId && (
                         <p>
-                          Its live total contributes to this vertex and its
-                          ancestors. The original hypertree stays in its own
-                          tab.
+                          Expand this link to see its children. Changes to
+                          children are shared with the original hypertree. Its
+                          total contributes to this vertex and its ancestors.
                         </p>
                       )}
                     </label>
@@ -2160,7 +2275,7 @@ export function App({
                   }).then((success) => {
                     if (success) {
                       setDialog(null);
-                      setSelected(node.parentId ?? node.treeId);
+                      setSelected(displayNode?.parentId ?? tree?.id ?? null);
                     }
                   });
                 }}
@@ -2180,6 +2295,14 @@ export function App({
             <div className="eyebrow">MAKE A LITTLE ROOM</div>
             <h2>Remove “{node.title}”?</h2>
             <p>
+              {sharedTree && (
+                <strong>
+                  This also removes it from {sharedTree.title} and every linked
+                  view.{" "}
+                </strong>
+              )}
+              {node.linkedTreeId &&
+                "The linked hypertree and its shared children will remain. "}
               {node.id === node.treeId
                 ? "This removes the entire hypertree, including any disconnected subtrees when pedantic is off."
                 : "This removes the subtree rooted at this vertex, including all descendants."}{" "}
@@ -2305,14 +2428,15 @@ export function App({
             </div>
           </Dialog>
         )}
-        {dialog === "history" && (
+        {(dialog === "history" || dialog === "vertexHistory") && (
           <Dialog
             close={() => setDialog(null)}
             label="Session history"
             className="history-dialog"
           >
             <SessionHistory
-              persistPreferences={!practice}
+              scoped={dialog === "vertexHistory"}
+              persistPreferences={!practice && dialog === "history"}
               state={state}
               busy={busy}
               selectedNodeId={node?.id}

@@ -787,3 +787,39 @@ test("invalid saved graph zoom falls back to the responsive default", async ({
     /scale\(0\.52\)/,
   );
 });
+
+test("desktop moves existing local link children into the source and persists shared edits", async ({
+  page,
+}) => {
+  const now = Date.now();
+  let state = sampleWorkspace(now);
+  state = apply(state, { type: "create", id: "source", title: "Library" }, now);
+  const link = state.nodes.find((n) => n.id === "discover")!;
+  link.linkedTreeId = "source";
+  await initialize(page, true, "top", state);
+  const read = page.getByRole("button", {
+    name: "Select Read & wonder",
+    exact: true,
+  });
+  await expect(read).toHaveCount(0);
+  await page
+    .getByRole("button", { name: "Expand Discover", exact: true })
+    .click();
+  await expect(read).toBeVisible();
+  await page.getByRole("tab", { name: /Library/ }).click();
+  await read.click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Rename" }).click();
+  await page.getByLabel("Vertex name", { exact: true }).fill("Proofs");
+  await page.getByRole("button", { name: "Save vertex name" }).click();
+  await expect(
+    page.getByRole("button", { name: "Select Proofs" }),
+  ).toBeVisible();
+  await page.reload();
+  await expect(
+    page.getByRole("button", { name: "Select Proofs" }),
+  ).toBeVisible();
+  const saved = await snapshot(page, true);
+  expect(saved.nodes.filter((n) => n.id === "read")).toMatchObject([
+    { treeId: "source", parentId: "source", title: "Proofs" },
+  ]);
+});

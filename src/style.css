@@ -403,10 +403,6 @@ h2 {
 .goal:active {
   cursor: grabbing;
 }
-.root-goal,
-.root-goal:active {
-  cursor: pointer;
-}
 .goal .node-aura {
   opacity: 0.035;
   transition: opacity 0.3s;
@@ -919,10 +915,6 @@ form > .primary-button {
     12px/1.7 "Segoe UI",
     sans-serif !important;
 }
-.frozen .goal,
-.frozen .goal:active {
-  cursor: pointer;
-}
 .edge-handle {
   cursor: crosshair;
 }
@@ -935,10 +927,6 @@ button:disabled {
 }
 .node-notes {
   cursor: pointer;
-}
-.editing .root-goal,
-.editing .root-goal:active {
-  cursor: grab;
 }
 
 .node-color-button {
@@ -1117,6 +1105,7 @@ button:disabled {
 }
 
 .goal.finished-ghost {
+  cursor: pointer;
   opacity: 0.28;
 }
 .finished-ghost .node-title {
@@ -1380,7 +1369,7 @@ button:disabled {
   height: 184px;
   flex: 0 0 184px;
   display: grid;
-  grid-template-rows: 58px minmax(0, 1fr) 20px;
+  grid-template-rows: minmax(58px, auto) minmax(0, 1fr) 20px;
   padding: 8px 16px 6px;
   border-bottom: 1px solid var(--line);
   background: linear-gradient(110deg, #131b2333, transparent);
@@ -1982,13 +1971,33 @@ button:disabled {
 }
 .time-stat {
   display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 8px;
-  margin-top: 6px;
+  align-items: center;
+  gap: 7px;
+  max-width: 100%;
+  margin-top: 4px;
+  padding: 4px 8px;
+  background: #182531;
+  border: 1px solid #405363;
+  border-radius: 6px;
+  color: #cbd9df;
+  text-align: left;
   font-size: 12px;
 }
+.time-stat:hover,
+.time-stat:focus-visible {
+  border-color: var(--node-color);
+  background: #233444;
+}
+.time-stat svg {
+  flex-shrink: 0;
+  color: var(--node-color);
+}
+.time-stat small {
+  display: block;
+  color: #9eafbf;
+}
 .time-stat > :first-child {
+  white-space: nowrap;
   color: var(--node-color);
   font-size: 17px;
   font-variant-numeric: tabular-nums;
@@ -2344,6 +2353,14 @@ button:disabled {
   }
   .start-button {
     min-width: 90px;
+  }
+  .time-stat {
+    padding: 3px 5px;
+    gap: 4px;
+    font-size: 11px;
+  }
+  .time-stat > :first-child {
+    font-size: 14px;
   }
   .node-heading {
     font-size: 21px;
@@ -3908,4 +3925,14 @@ dialog.achievements-screen::backdrop {
   min-height: 34px;
   padding: 5px 9px;
   white-space: nowrap;
+}
+.history-controls button[aria-pressed="true"] {
+  border-color: var(--gold);
+  color: var(--gold);
+}
+.branch-toggle {
+  cursor: pointer;
+}
+.branch-toggle:hover circle {
+  fill: #314252;
 }

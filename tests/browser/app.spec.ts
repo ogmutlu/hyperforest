@@ -224,7 +224,10 @@ test("simple filled vertices and selection controls survive mode and selection c
     await expect(
       menu.getByRole("button", { name: "Edit goal", exact: true }),
     ).toBeVisible();
-    await expect(page.locator(".goal [role=button]")).toHaveCount(9);
+    await expect(
+      page.locator(".goal [role=button][aria-label^=Select]"),
+    ).toHaveCount(9);
+    await expect(page.locator(".goal .branch-toggle")).toHaveCount(4);
     await expect(
       page.locator(
         ".goal .node-play, .goal .node-notes, .goal .node-add, .goal .node-color-button",
@@ -513,7 +516,7 @@ test("hyperforest supports isolated colored vertices, notes and a full-width can
   ).toHaveValue("# Independent notes\nA new direction.");
 });
 
-test("edit toggle gates dragging, reconnecting, disconnecting and node plus buttons", async ({
+test("vertices drag by default while reconnecting and disconnecting require edit mode", async ({
   page,
 }) => {
   await page.goto("./");
@@ -532,7 +535,12 @@ test("edit toggle gates dragging, reconnecting, disconnecting and node plus butt
     { steps: 8 },
   );
   await page.mouse.up();
-  await expect(read).toHaveAttribute("transform", before ?? "");
+  await expect(page.locator(".graph")).not.toHaveClass(/is-dragging/);
+  await expect(read).not.toHaveAttribute("transform", before ?? "");
+  await expect(page.getByTestId("edge-handle-read")).toHaveCount(0);
+  const moved = await read.getAttribute("transform");
+  await page.reload();
+  await expect(read).toHaveAttribute("transform", moved!);
   await expect(page.getByRole("button", { name: /^Add child to/ })).toHaveCount(
     0,
   );
@@ -1055,7 +1063,9 @@ test("focus title and global Today update while running and freeze while paused"
   await expect(
     page.getByRole("button", { name: "Focus", exact: true }),
   ).toBeVisible();
-  await page.clock.install();
+  const now = new Date();
+  await page.clock.install({ time: now });
+  await page.clock.pauseAt(now);
   await focusVertex(page, "Read & wonder");
   await expect(page).toHaveTitle("00:00:00 — hyperforest");
   await page.clock.runFor(1000);
@@ -1291,7 +1301,9 @@ test("Today is a global counter and the history icon to its right opens history"
   await expect(
     page.getByRole("button", { name: "Focus", exact: true }),
   ).toBeVisible();
-  await page.clock.install();
+  const now = new Date();
+  await page.clock.install({ time: now });
+  await page.clock.pauseAt(now);
   await focusVertex(page, "Read & wonder");
   await page.clock.runFor(63000);
   await pauseAndMinimize(page);

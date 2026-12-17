@@ -167,6 +167,13 @@ fn editable(document: &Document, id: &str) -> Result<usize, String> {
     Ok(index)
 }
 
+// A link is a view onto its target root. Resolve the parent before choosing
+// the owning tree, validating the new edge and placing the new vertex.
+fn child_parent(document: &Document, parent: String) -> Result<String, String> {
+    let node = &document.nodes[editable(document, &parent)?];
+    Ok(node.linked_tree_id.clone().unwrap_or(parent))
+}
+
 pub fn apply(
     mut document: Document,
     state: &d::State,
@@ -445,6 +452,7 @@ pub fn apply(
             vertex.validate_new()?;
             let allows_isolation = vertex.allows_isolation();
             let habit = vertex.to_domain_habit()?;
+            let parent_id = child_parent(&document, parent_id)?;
             added_vertex = Some((identity.clone(), parent_id.clone(), vertex));
             let parent = &document.nodes[find_node(&document, &parent_id)?];
             d::Command::Add {
@@ -509,7 +517,9 @@ pub fn apply(
             parent_id,
         } => d::Command::Connect {
             id: id(identity),
-            parent_id: parent_id.map(id),
+            parent_id: parent_id
+                .map(|parent| child_parent(&document, parent).map(id))
+                .transpose()?,
         },
         Action::Pedantic { tree_id, enabled } => d::Command::SetPedantic {
             tree_id: id(tree_id),

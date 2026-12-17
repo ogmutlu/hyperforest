@@ -1,6 +1,6 @@
 //! Saved-session statistics over caller-supplied local calendar boundaries.
 //! No clock, timezone, string search, or presentation rules live here.
-use crate::{time, Error, Snapshot};
+use crate::{graph, time, Error, Id, Snapshot};
 use alloc::{vec, vec::Vec};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -115,5 +115,52 @@ pub fn statistics(
     result.average_day_ms = result.total_ms / days;
     result.average_active_day_ms = result.total_ms.checked_div(result.active_days).unwrap_or(0);
     result.average_session_ms = result.total_ms.checked_div(count).unwrap_or(0);
+    Ok(result)
+}
+
+/// Return saved ledger entries once each, even if a linked tree is reachable
+/// along multiple paths. Like time::credit, roots also include isolated nodes.
+pub fn vertex_sessions(state: &Snapshot, id: &Id, cumulative: bool) -> Result<Vec<usize>, Error> {
+    let start = graph::node_index(state, id)?;
+    let mut included = vec![false; state.nodes.len()];
+    let mut pending = vec![start];
+    while let Some(index) = pending.pop() {
+        if included[index] {
+            continue;
+        }
+        included[index] = true;
+        let node = &state.nodes[index];
+        if let Some(target) = &node.linked_tree_id {
+            if let Ok(root) = graph::node_index(state, target) {
+                pending.push(root);
+            }
+        }
+        if cumulative {
+            for (child, item) in state.nodes.iter().enumerate() {
+                if item.parent_id.as_ref() == Some(&node.id)
+                    || (node.id == node.tree_id
+                        && item.tree_id == node.id
+                        && item.parent_id.is_none()
+                        && child != index)
+                {
+                    pending.push(child);
+                }
+            }
+        }
+    }
+    let mut result = Vec::new();
+    for (index, session) in state.sessions.iter().enumerate() {
+        let credit = session.credit_node_id.as_ref().unwrap_or(&session.node_id);
+        let Ok(owner) = graph::node_index(state, credit) else {
+            continue;
+        };
+        if !included[owner] || state.nodes[owner].tree_id != session.tree_id {
+            continue;
+        }
+        let tree = &state.trees[graph::tree_index(state, &session.tree_id)?];
+        if session.imported_at.unwrap_or(session.started_at) >= tree.created_at {
+            result.push(index);
+        }
+    }
     Ok(result)
 }
